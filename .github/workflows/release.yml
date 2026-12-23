@@ -1,9 +1,7 @@
 name: Release
 
 on:
-  push:
-    tags:
-      - 'v*'
+  workflow_dispatch:
 
 permissions:
   contents: write
@@ -55,10 +53,10 @@ jobs:
           path: dist/*
 
   fedora-rpm:
-    name: Fedora 41 (.rpm)
+    name: Fedora (.rpm)
     runs-on: ubuntu-24.04
     container:
-      image: fedora:41
+      image: fedora:latest
     steps:
       - name: Install build and RPM packaging dependencies
         run: |
@@ -103,6 +101,7 @@ jobs:
       - name: Build .pkg.tar.zst via makepkg
         run: |
           useradd -m builder
+          git config --global --add safe.directory '*'
           mkdir -p /tmp/pkgbuild dist
           VERSION="$(sed -nE 's/^project\(lyte VERSION ([0-9]+\.[0-9]+\.[0-9]+).*/\1/p' CMakeLists.txt)"
           git archive --prefix="lyte-${VERSION}/" -o "/tmp/pkgbuild/lyte-${VERSION}.tar.gz" HEAD
@@ -129,7 +128,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            cmake ninja-build pkg-config qt6-base-dev libmd4c-dev libmd4c-html0-dev \
+            cmake ninja-build pkg-config qt6-base-dev qt6-wayland libmd4c-dev libmd4c-html0-dev \
             libxkbcommon-dev curl ca-certificates desktop-file-utils file libfuse2t64
 
       - name: Build and bundle AppImage
@@ -145,7 +144,8 @@ jobs:
           chmod +x /tmp/linuxdeploy-x86_64.AppImage /tmp/linuxdeploy-plugin-qt-x86_64.AppImage
           mkdir -p dist
           APPIMAGE_EXTRACT_AND_RUN=1 QMAKE=/usr/bin/qmake6 \
-            OUTPUT="dist/lyte-v${VERSION}-x86_64.AppImage" \
+            EXTRA_PLATFORM_PLUGINS="libqwayland.so;libqoffscreen.so" \
+            LDAI_OUTPUT="dist/lyte-v${VERSION}-x86_64.AppImage" \
             /tmp/linuxdeploy-x86_64.AppImage --appdir AppDir --plugin qt --output appimage
 
       - uses: actions/upload-artifact@v4

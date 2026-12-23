@@ -1,4 +1,5 @@
 #include "window.hpp"
+#include "icons.hpp"
 
 #include <QApplication>
 #include <QCloseEvent>
@@ -108,11 +109,17 @@ LyteWindow::LyteWindow(QWidget *parent) : QMainWindow(parent) {
     cornerLayout->setSpacing(4);
 
     btnPreview = makeBarBtn(QStringLiteral("Preview"), cornerBar);
+    btnPreview->setIconSize(QSize(14, 14));
     btnPreview->setToolTip(QStringLiteral("Open Markdown preview in new tab (Ctrl+Shift+V)"));
     btnSearch = makeBarBtn(QStringLiteral("Find"), cornerBar);
+    btnSearch->setIconSize(QSize(14, 14));
     btnSearch->setToolTip(QStringLiteral("Find (Ctrl+F)"));
-    btnTheme = makeBarBtn(theme.dark ? QStringLiteral("Light") : QStringLiteral("Dark"), cornerBar);
-    btnTheme->setToolTip(QStringLiteral("Toggle theme (Ctrl+Shift+T)"));
+    btnTheme = makeBarBtn(QString(), cornerBar);
+    btnTheme->setObjectName(QStringLiteral("iconOnlyBtn"));
+    btnTheme->setIconSize(QSize(15, 15));
+    btnTheme->setFixedSize(28, 26);
+    btnTheme->setToolTip(theme.dark ? QStringLiteral("Switch to Light theme (Ctrl+Shift+T)")
+                                    : QStringLiteral("Switch to Dark theme (Ctrl+Shift+T)"));
 
     cornerLayout->addWidget(btnPreview);
     cornerLayout->addWidget(btnSearch);
@@ -130,6 +137,7 @@ LyteWindow::LyteWindow(QWidget *parent) : QMainWindow(parent) {
     extLayout->setSpacing(8);
     externalBannerLabel = new QLabel(QStringLiteral("File changed on disk"), externalBanner);
     btnExternalReload = makeBarBtn(QStringLiteral("Reload"), externalBanner);
+    btnExternalReload->setIconSize(QSize(13, 13));
     btnExternalDismiss = makeBarBtn(QStringLiteral("Dismiss"), externalBanner);
     extLayout->addWidget(externalBannerLabel);
     extLayout->addStretch();
@@ -153,13 +161,22 @@ LyteWindow::LyteWindow(QWidget *parent) : QMainWindow(parent) {
     replaceInput->setPlaceholderText(QStringLiteral("Replace..."));
     replaceInput->setVisible(false);
 
-    btnFindPrev = makeBarBtn(QStringLiteral("Prev"), findBar);
-    btnFindNext = makeBarBtn(QStringLiteral("Next"), findBar);
+    btnFindPrev = makeBarBtn(QString(), findBar);
+    btnFindPrev->setIconSize(QSize(14, 14));
+    btnFindPrev->setFixedSize(26, 26);
+    btnFindPrev->setToolTip(QStringLiteral("Previous match"));
+    btnFindNext = makeBarBtn(QString(), findBar);
+    btnFindNext->setIconSize(QSize(14, 14));
+    btnFindNext->setFixedSize(26, 26);
+    btnFindNext->setToolTip(QStringLiteral("Next match"));
     btnReplace = makeBarBtn(QStringLiteral("Replace"), findBar);
     btnReplace->setVisible(false);
     btnReplaceAll = makeBarBtn(QStringLiteral("All"), findBar);
     btnReplaceAll->setVisible(false);
-    btnFindClose = makeBarBtn(QStringLiteral("×"), findBar);
+    btnFindClose = makeBarBtn(QString(), findBar);
+    btnFindClose->setIconSize(QSize(13, 13));
+    btnFindClose->setFixedSize(26, 26);
+    btnFindClose->setToolTip(QStringLiteral("Close find bar (Esc)"));
 
     findLayout->addWidget(findInput, 2);
     findLayout->addWidget(replaceInput, 2);
@@ -244,7 +261,6 @@ void LyteWindow::setDarkMode(bool dark, bool persist) {
 
     if (theme.dark == dark) return;
     theme = makeTheme(dark);
-    btnTheme->setText(theme.dark ? QStringLiteral("Light") : QStringLiteral("Dark"));
     applyTheme();
 }
 
@@ -703,8 +719,9 @@ QPushButton *LyteWindow::makeBarBtn(const QString &text, QWidget *parent) {
 }
 
 void LyteWindow::attachTabCloseButton(int idx, QWidget *tabWidget) {
-    auto *btn = new QPushButton(QStringLiteral("×"), tabBar);
+    auto *btn = new QPushButton(tabBar);
     btn->setFixedSize(18, 18);
+    btn->setIconSize(QSize(11, 11));
     btn->setCursor(Qt::PointingHandCursor);
     btn->setFlat(true);
     btn->setFocusPolicy(Qt::NoFocus);
@@ -718,11 +735,11 @@ void LyteWindow::attachTabCloseButton(int idx, QWidget *tabWidget) {
 }
 
 void LyteWindow::styleCloseBtn(QPushButton *btn) const {
+    btn->setIcon(makeIcon(IconKind::Close, QColor(theme.muted), 11));
     btn->setStyleSheet(QStringLiteral(
-        "QPushButton { border: none; border-radius: 4px; background: transparent; "
-        "color: %1; font-size: 13px; padding: 0 0 1px 0; }"
-        "QPushButton:hover { background: %2; color: %3; }"
-    ).arg(theme.muted, theme.hoverBg, theme.fg));
+        "QPushButton { border: none; border-radius: 4px; background: transparent; padding: 0; }"
+        "QPushButton:hover { background: %1; }"
+    ).arg(theme.hoverBg));
 }
 
 void LyteWindow::setupShortcuts() {
@@ -1017,7 +1034,6 @@ void LyteWindow::applySystemDark(bool dark) {
     if (themePref != ThemePreference::System || cliThemeOverride) return;
     if (theme.dark == dark) return;
     theme = makeTheme(dark);
-    btnTheme->setText(theme.dark ? QStringLiteral("Light") : QStringLiteral("Dark"));
     applyTheme();
 }
 
@@ -1062,6 +1078,7 @@ void LyteWindow::applyTheme() {
     cornerBar->setStyleSheet(QStringLiteral(
         "QWidget { background: transparent; }"
         "QPushButton { border: none; border-radius: 5px; padding: 4px 9px; color: %1; background: transparent; font-family: %4; font-size: 10pt; font-weight: 400; }"
+        "QPushButton#iconOnlyBtn { padding: 0px; }"
         "QPushButton:hover { background: %2; color: %3; }"
     ).arg(theme.muted, theme.hoverBg, theme.fg, uiCss));
 
@@ -1082,7 +1099,23 @@ void LyteWindow::applyTheme() {
         "QWidget { background: %1; border-top: 1px solid %2; }"
         "QLabel { border: none; color: %3; font-family: %4; font-size: 9pt; font-weight: 400; }"
     ).arg(theme.barBg, theme.border, theme.muted, uiCss));
+    updateIcons();
     applyingTheme = false;
+}
+
+void LyteWindow::updateIcons() {
+    const QColor mutedCol(theme.muted);
+    const QColor fgCol(theme.fg);
+    const bool inPreview = (currentPreview() != nullptr);
+    btnPreview->setIcon(makeIcon(inPreview ? IconKind::Code : IconKind::Eye, mutedCol, 14));
+    btnSearch->setIcon(makeIcon(IconKind::Search, mutedCol, 14));
+    btnTheme->setIcon(makeIcon(theme.dark ? IconKind::Sun : IconKind::Moon, mutedCol, 15));
+    btnTheme->setToolTip(theme.dark ? QStringLiteral("Switch to Light theme (Ctrl+Shift+T)")
+                                    : QStringLiteral("Switch to Dark theme (Ctrl+Shift+T)"));
+    btnFindPrev->setIcon(makeIcon(IconKind::ChevronUp, fgCol, 14));
+    btnFindNext->setIcon(makeIcon(IconKind::ChevronDown, fgCol, 14));
+    btnFindClose->setIcon(makeIcon(IconKind::Close, mutedCol, 13));
+    btnExternalReload->setIcon(makeIcon(IconKind::RefreshCw, fgCol, 13));
 }
 
 void LyteWindow::updateTabTitle(EditorTab *ed) {
@@ -1121,6 +1154,7 @@ void LyteWindow::updateStatus() {
         const bool md = ed->isMarkdown();
         btnPreview->setVisible(md);
         btnPreview->setText(QStringLiteral("Preview"));
+        btnPreview->setIcon(makeIcon(IconKind::Eye, QColor(theme.muted), 14));
         stRight->setText(md ? QStringLiteral("Markdown  ·  Ctrl+Shift+V Preview tab")
                             : QStringLiteral("Plain Text"));
     } else if (auto *p = currentPreview()) {
@@ -1129,6 +1163,7 @@ void LyteWindow::updateStatus() {
         stRight->setText(QStringLiteral("Markdown Preview  ·  Ctrl+Shift+V Source  ·  Ctrl+W Close tab"));
         btnPreview->setVisible(true);
         btnPreview->setText(QStringLiteral("Source"));
+        btnPreview->setIcon(makeIcon(IconKind::Code, QColor(theme.muted), 14));
     }
 }
 

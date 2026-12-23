@@ -91,6 +91,7 @@ private:
     void setupSystemThemeSync();
     void applySystemDark(bool dark);
     void applyTheme();
+    void updateIcons();
 
     void updateTabTitle(EditorTab *ed);
     void updateWindowTitle();

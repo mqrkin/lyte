@@ -1,3 +1,4 @@
+#include "icons.hpp"
 #include "markdown.hpp"
 #include "theme.hpp"
 
@@ -124,6 +125,28 @@ private slots:
         QCOMPARE(mono.weight(), QFont::Normal);
         QCOMPARE(ui.pointSize(), 10);
         QCOMPARE(mono.pointSize(), 11);
+    }
+
+    void lucide_icons_render_non_null_pixmaps() {
+        const lyte::IconKind all[] = {
+            lyte::IconKind::Eye,
+            lyte::IconKind::Code,
+            lyte::IconKind::Search,
+            lyte::IconKind::Sun,
+            lyte::IconKind::Moon,
+            lyte::IconKind::ChevronUp,
+            lyte::IconKind::ChevronDown,
+            lyte::IconKind::Close,
+            lyte::IconKind::RefreshCw,
+        };
+        for (const auto kind : all) {
+            const QIcon icon = lyte::makeIcon(kind, QColor(QStringLiteral("#E4E4E7")), 15);
+            QVERIFY(!icon.isNull());
+            const QPixmap pm = icon.pixmap(15, 15);
+            QVERIFY(!pm.isNull());
+            QVERIFY(pm.width() >= 15);
+            QVERIFY(pm.height() >= 15);
+        }
     }
 };
 

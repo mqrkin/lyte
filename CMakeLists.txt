@@ -14,6 +14,8 @@ find_package(PkgConfig REQUIRED)
 pkg_check_modules(MD4C_HTML REQUIRED IMPORTED_TARGET md4c-html)
 
 add_library(lyte_core STATIC
+    src/icons.hpp
+    src/icons.cpp
     src/theme.hpp
     src/theme.cpp
     src/markdown.hpp
@@ -99,10 +101,6 @@ set(CPACK_RPM_EXCLUDE_FROM_AUTO_FILELIST_ADDITION
     "/usr/share/icons/hicolor/scalable/apps"
 )
 
-find_program(DPKG_SHLIBDEPS dpkg-shlibdeps)
-if(DPKG_SHLIBDEPS)
-    set(CPACK_DEBIAN_PACKAGE_SHLIBDEPS ON)
-else()
-    set(CPACK_DEBIAN_PACKAGE_DEPENDS "libqt6widgets6t64 | libqt6widgets6, libqt6gui6t64 | libqt6gui6, libqt6core6t64 | libqt6core6, libqt6dbus6t64 | libqt6dbus6, libmd4c-html0")
-endif()
+set(CPACK_DEBIAN_PACKAGE_SHLIBDEPS OFF)
+set(CPACK_DEBIAN_PACKAGE_DEPENDS "libc6 (>= 2.34), libstdc++6 (>= 5), libqt6core6t64 | libqt6core6, libqt6gui6t64 | libqt6gui6, libqt6widgets6t64 | libqt6widgets6, libqt6dbus6t64 | libqt6dbus6, libmd4c-html0")
 include(CPack)
