@@ -46,13 +46,35 @@ lyte [options] [files...]
 
 ### Prebuilt Releases (GitHub Releases)
 
-Every tagged release publishes SHA-256 checksums (`SHA256SUMS.txt`), a Debian/Ubuntu `.deb`, and a `.tar.gz` archive at `https://github.com/mqrkin/lyte/releases`.
+Every tagged release publishes SHA-256 checksums (`SHA256SUMS.txt`), native packages for Debian/Ubuntu (`.deb`), Fedora/openSUSE (`.rpm`), Arch/CachyOS (`.pkg.tar.zst`), a portable `AppImage`, and a `.tar.gz` archive at `https://github.com/mqrkin/lyte/releases`.
 
-**Debian / Ubuntu (`.deb`):**
+**Debian / Ubuntu / Mint (`.deb`):**
 
 ```sh
 sha256sum -c SHA256SUMS.txt --ignore-missing
 sudo apt install ./lyte_*.deb
+```
+
+**Fedora / RHEL / openSUSE (`.rpm`):**
+
+```sh
+sha256sum -c SHA256SUMS.txt --ignore-missing
+sudo dnf install ./lyte-*.rpm
+```
+
+**Arch Linux / CachyOS / Manjaro (`.pkg.tar.zst`):**
+
+```sh
+sha256sum -c SHA256SUMS.txt --ignore-missing
+sudo pacman -U ./lyte-*.pkg.tar.zst
+```
+
+**Any Linux distro (`AppImage` — self-contained Qt6 + md4c):**
+
+```sh
+sha256sum -c SHA256SUMS.txt --ignore-missing
+chmod +x lyte-v0.1.0-x86_64.AppImage
+./lyte-v0.1.0-x86_64.AppImage
 ```
 
 **Tarball (`.tar.gz`):**
