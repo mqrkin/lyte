@@ -231,6 +231,14 @@ LyteWindow::LyteWindow(QWidget *parent) : QMainWindow(parent) {
         updateWindowTitle();
         updateStatus();
         updateExternalBanner();
+        if (findBar && findBar->isVisible()) {
+            if (!currentEditor()) {
+                replaceInput->setVisible(false);
+                btnReplace->setVisible(false);
+                btnReplaceAll->setVisible(false);
+            }
+            updateFindStatus();
+        }
         if (auto *p = currentPreview()) {
             p->refresh(theme, fontPt, uiFontFamily, monoFontFamily);
         }
@@ -313,6 +321,9 @@ EditorTab *LyteWindow::newEditorTab(const QString &path) {
         if (ed == currentEditor()) {
             updateWindowTitle();
             updateStatus();
+            if (findBar && findBar->isVisible()) {
+                updateFindStatus();
+            }
         }
     });
     connect(ed, &QPlainTextEdit::cursorPositionChanged, this, [this, ed]() {
@@ -602,6 +613,9 @@ bool LyteWindow::reloadCurrentFromDisk() {
     updateWindowTitle();
     updateStatus();
     updateExternalBanner();
+    if (findBar && findBar->isVisible()) {
+        updateFindStatus();
+    }
     return true;
 }
 
@@ -930,7 +944,7 @@ bool LyteWindow::maybeSave(EditorTab *ed) {
 }
 
 void LyteWindow::openFind(bool withReplace) {
-    if (!currentEditor()) {
+    if (withReplace && !currentEditor()) {
         if (auto *p = currentPreview(); p && p->sourceEditor) {
             const int idx = stack->indexOf(p->sourceEditor);
             if (idx >= 0) tabBar->setCurrentIndex(idx);
@@ -938,11 +952,17 @@ void LyteWindow::openFind(bool withReplace) {
             return;
         }
     }
+    if (!currentEditor() && !currentPreview()) {
+        return;
+    }
     findBar->setVisible(true);
-    replaceInput->setVisible(withReplace);
-    btnReplace->setVisible(withReplace);
-    btnReplaceAll->setVisible(withReplace);
-    const QString sel = currentEditor()->textCursor().selectedText();
+    const bool allowReplace = withReplace && (currentEditor() != nullptr);
+    replaceInput->setVisible(allowReplace);
+    btnReplace->setVisible(allowReplace);
+    btnReplaceAll->setVisible(allowReplace);
+    const QString sel = currentEditor()
+        ? currentEditor()->textCursor().selectedText()
+        : currentPreview()->textCursor().selectedText();
     if (!sel.isEmpty() && !sel.contains(QChar(0x2029))) findInput->setText(sel);
     updateFindStatus();
     findInput->setFocus();
@@ -955,27 +975,47 @@ void LyteWindow::closeFind() {
 }
 
 void LyteWindow::findNext(bool backwards) {
-    auto *ed = currentEditor();
     const QString q = findInput->text();
-    if (!ed || q.isEmpty()) {
+    if (q.isEmpty()) {
         updateFindStatus();
         return;
     }
     const QTextDocument::FindFlags flags = backwards ? QTextDocument::FindBackward : QTextDocument::FindFlags();
-    if (!ed->find(q, flags)) {
-        QTextCursor c = ed->textCursor();
-        c.movePosition(backwards ? QTextCursor::End : QTextCursor::Start);
-        ed->setTextCursor(c);
-        ed->find(q, flags);
+    if (auto *ed = currentEditor()) {
+        if (!ed->find(q, flags)) {
+            QTextCursor c = ed->textCursor();
+            c.movePosition(backwards ? QTextCursor::End : QTextCursor::Start);
+            ed->setTextCursor(c);
+            ed->find(q, flags);
+        }
+    } else if (auto *p = currentPreview()) {
+        if (!p->find(q, flags)) {
+            QTextCursor c = p->textCursor();
+            c.movePosition(backwards ? QTextCursor::End : QTextCursor::Start);
+            p->setTextCursor(c);
+            p->find(q, flags);
+        }
     }
     updateFindStatus();
 }
 
 void LyteWindow::updateFindStatus() {
     if (!findStatusLabel) return;
-    auto *ed = currentEditor();
     const QString q = findInput->text();
-    if (!ed || q.isEmpty()) {
+    QString text;
+    QTextCursor cur;
+    if (auto *ed = currentEditor()) {
+        text = ed->toPlainText();
+        cur = ed->textCursor();
+    } else if (auto *p = currentPreview()) {
+        text = p->toPlainText();
+        cur = p->textCursor();
+    } else {
+        findStatusLabel->clear();
+        return;
+    }
+
+    if (q.isEmpty()) {
         findStatusLabel->clear();
         findStatusLabel->setProperty("noMatch", false);
         findStatusLabel->style()->unpolish(findStatusLabel);
@@ -983,15 +1023,14 @@ void LyteWindow::updateFindStatus() {
         return;
     }
 
-    const QString text = ed->toPlainText();
     int total = 0;
     int current = 0;
-    const QTextCursor cur = ed->textCursor();
+    const bool hasExactSel = cur.hasSelection() && (cur.selectionEnd() - cur.selectionStart() == q.size());
     const int selStart = cur.selectionStart();
     qsizetype pos = 0;
     while ((pos = text.indexOf(q, pos, Qt::CaseInsensitive)) != -1) {
         ++total;
-        if (pos == selStart) {
+        if (hasExactSel && pos == selStart) {
             current = total;
         }
         pos += q.size();
@@ -1159,7 +1198,7 @@ void LyteWindow::applyTheme() {
         "QTabBar QToolButton:disabled { background: %5; }\n"
         "QTabBar QToolButton::left-arrow, QTabBar QToolButton::right-arrow { image: none; width: 0px; height: 0px; }\n"
         "QTabBar::tab { background: %6; color: %7; height: 35px; padding: 0 10px 0 12px; border: none; border-right: 1px solid %4; border-bottom: 1px solid %4; min-width: 96px; max-width: 220px; font-weight: 400; }\n"
-        "QTabBar::tab:selected { background: %1; color: %2; font-weight: 600; border-top: 2px solid %3; border-bottom: 1px solid %1; height: 33px; }\n"
+        "QTabBar::tab:selected { background: %1; color: %2; font-weight: 400; border-top: 2px solid %3; border-bottom: 1px solid %1; height: 33px; }\n"
         "QTabBar::tab:hover:!selected { background: %8; color: %2; }\n"
         "QLineEdit { background: %1; color: %2; border: 1px solid %4; border-radius: 5px; padding: 3px 8px; font-family: %10; font-size: 10pt; font-weight: 400; }\n"
         "QLineEdit:focus { border-color: %3; }\n"

@@ -5,7 +5,9 @@
 #include <QFile>
 #include <QLabel>
 #include <QPixmap>
+#include <QPushButton>
 #include <QSaveFile>
+#include <QScrollBar>
 #include <QSettings>
 #include <QTabBar>
 #include <QTemporaryDir>
@@ -269,6 +271,216 @@ private slots:
             QCoreApplication::processEvents();
             QVERIFY(w.grab().save(shotDir + QStringLiteral("/six-tabs-dark.png")));
         }
+    }
+
+    void real_user_drag_select_across_codeblock_clickable_links_and_live_find_refresh() {
+        QTemporaryDir work;
+        QVERIFY(work.isValid());
+
+        const QString docPath = work.filePath(QStringLiteral("real-doc.md"));
+        const QString secondPath = work.filePath(QStringLiteral("second.md"));
+        const QString docContent = QStringLiteral(
+            "# Real Document\n\n"
+            "> Note: read this carefully.\n\n"
+            "## Links & Code\n\n"
+            "- Repo: [github.com/mqrkin/voxlink](https://github.com/mqrkin/voxlink)\n\n"
+            "```text\n"
+            "Line one inside code block\n"
+            "Line two inside code block\n"
+            "Line three inside code block\n"
+            "```\n\n"
+            "Alpha beta Alpha gamma Alpha.\n"
+        );
+        QVERIFY(atomicWriteUtf8(docPath, docContent));
+        QVERIFY(atomicWriteUtf8(secondPath, QStringLiteral("Only one Alpha here.\n")));
+
+        lyte::LyteWindow w;
+        w.setSuppressDialogsForTesting(true);
+        w.resize(860, 640);
+        w.show();
+        QVERIFY(w.openFile(docPath));
+        QVERIFY(w.openFile(secondPath));
+
+        // 1. Verify live Find counter refreshes on edit, tab switch, and unselected caret.
+        w.openFindBar(false);
+        w.setFindText(QStringLiteral("Alpha"));
+        auto *statusLbl = w.findChild<QLabel *>(QStringLiteral("findStatusLabel"));
+        QVERIFY(statusLbl != nullptr);
+        QCOMPARE(statusLbl->text(), QStringLiteral("1 found"));
+
+        // Place unselected caret right at "Alpha" start -> must stay "1 found", NOT "1 / 1".
+        auto *ed2 = w.currentEditor();
+        QVERIFY(ed2 != nullptr);
+        QTextCursor c = ed2->textCursor();
+        c.setPosition(ed2->toPlainText().indexOf(QStringLiteral("Alpha")));
+        ed2->setTextCursor(c);
+        w.setFindText(QStringLiteral("Alpha"));
+        QCOMPARE(statusLbl->text(), QStringLiteral("1 found"));
+
+        // Switch back to Tab 0 -> Find counter must refresh from 1 to 3 automatically!
+        auto *bar = w.findChild<QTabBar *>();
+        QVERIFY(bar != nullptr);
+        bar->setCurrentIndex(0);
+        QCoreApplication::processEvents();
+        QCOMPARE(statusLbl->text(), QStringLiteral("3 found"));
+
+        // Edit Tab 0 -> Find counter must refresh live to 4 found!
+        auto *ed1 = w.currentEditor();
+        QVERIFY(ed1 != nullptr);
+        ed1->appendPlainText(QStringLiteral("Fourth Alpha\n"));
+        QCOMPARE(statusLbl->text(), QStringLiteral("4 found"));
+
+        // 2. Open PreviewTab and test REAL mouse drag-selection across heading/list -> <pre> code block.
+        w.openOrTogglePreviewTab();
+        auto *preview = w.currentPreview();
+        QVERIFY(preview != nullptr);
+        QVERIFY(preview->openExternalLinks());
+        QCoreApplication::processEvents();
+
+        // Find exact viewport coordinates of the link and of text inside <pre>.
+        QTextCursor linkCur = preview->document()->find(QStringLiteral("github.com/mqrkin/voxlink"));
+        QVERIFY(!linkCur.isNull());
+        QTextCursor linkMid = linkCur;
+        linkMid.setPosition(linkCur.selectionStart() + 4);
+        const QPoint linkPt = preview->cursorRect(linkMid).center();
+        QCOMPARE(preview->anchorAt(linkPt), QStringLiteral("https://github.com/mqrkin/voxlink"));
+
+        QTextCursor headCur = preview->document()->find(QStringLiteral("Links & Code"));
+        QTextCursor codeCur = preview->document()->find(QStringLiteral("Line two inside code block"));
+        QVERIFY(!headCur.isNull());
+        QVERIFY(!codeCur.isNull());
+        QTextCursor startC = headCur;
+        startC.setPosition(headCur.selectionStart());
+        QTextCursor endC = codeCur;
+        endC.setPosition(codeCur.selectionStart() + 10);
+
+        const QPoint pStart = preview->cursorRect(startC).center();
+        const QPoint pEnd = preview->cursorRect(endC).center();
+        QTest::mousePress(preview->viewport(), Qt::LeftButton, Qt::NoModifier, pStart);
+        QTest::mouseMove(preview->viewport(), pEnd);
+        QTest::mouseRelease(preview->viewport(), Qt::LeftButton, Qt::NoModifier, pEnd);
+        QCoreApplication::processEvents();
+
+        const QString dragged = preview->textCursor().selectedText();
+        QVERIFY2(dragged.contains(QStringLiteral("Links & Code")),
+                 qPrintable(QStringLiteral("selection lost heading before <pre>: ") + dragged));
+        QVERIFY2(dragged.contains(QStringLiteral("Line one inside code block")),
+                 qPrintable(QStringLiteral("selection failed to enter <pre>: ") + dragged));
+        QVERIFY2(!dragged.contains(QStringLiteral("Line three inside code block")),
+                 qPrintable(QStringLiteral("selection snapped to whole block instead of partial: ") + dragged));
+
+        // 3. Find works directly INSIDE PreviewTab without switching away from Preview.
+        w.openFindBar(false);
+        QVERIFY(w.currentPreview() != nullptr);
+        w.setFindText(QStringLiteral("Alpha"));
+        w.triggerFindNext(false);
+        QCOMPARE(statusLbl->text(), QStringLiteral("1 / 4"));
+        w.triggerFindNext(false);
+        QCOMPARE(statusLbl->text(), QStringLiteral("2 / 4"));
+
+        // Replace mode cleanly switches back to source EditorTab.
+        w.openFindBar(true);
+        QVERIFY(w.currentEditor() != nullptr);
+
+        // Optional visual render of real multi-section launch-kit.md in Light + Dark.
+        const QString realShotDir = qEnvironmentVariable("LYTE_REAL_DOC_SHOT_DIR");
+        const QString launchKit = QStringLiteral("/home/mqq/Загрузки/launch-kit.md");
+        if (!realShotDir.isEmpty() && QFile::exists(launchKit)) {
+            QDir().mkpath(realShotDir);
+            QVERIFY(w.openFile(launchKit));
+            w.openOrTogglePreviewTab();
+            w.setDarkMode(false, false);
+            QCoreApplication::processEvents();
+            QVERIFY(w.grab().save(realShotDir + QStringLiteral("/launch-kit-preview-light.png")));
+            w.setDarkMode(true, false);
+            QCoreApplication::processEvents();
+            QVERIFY(w.grab().save(realShotDir + QStringLiteral("/launch-kit-preview-dark.png")));
+        }
+    }
+
+    void full_real_user_interaction_matrix() {
+        QTemporaryDir work;
+        QVERIFY(work.isValid());
+
+        lyte::LyteWindow w;
+        w.setSuppressDialogsForTesting(true);
+        w.resize(480, 360); // Test at exact minimum window size!
+        w.show();
+
+        // 1. Open 8 long-named files at min width 480px and click scroller buttons.
+        for (int i = 0; i < 8; ++i) {
+            const QString p = work.filePath(
+                QStringLiteral("2026-12-24-very-long-filename-stress-test-document-%1.md").arg(i));
+            QString body = QStringLiteral("# Doc %1\n\n> Quote block line\n\n").arg(i);
+            for (int ln = 1; ln <= 80; ++ln) {
+                body += QStringLiteral("Line %1 content token_%2\n").arg(ln).arg(i);
+            }
+            QVERIFY(atomicWriteUtf8(p, body));
+            QVERIFY(w.openFile(p));
+        }
+        QCOMPARE(w.tabCount(), 8);
+
+        auto *bar = w.findChild<QTabBar *>();
+        QVERIFY(bar != nullptr);
+        const auto scrollers = bar->findChildren<QToolButton *>(QString(), Qt::FindDirectChildrenOnly);
+        QVERIFY(scrollers.size() >= 2);
+        for (QToolButton *tb : scrollers) {
+            if (tb->isEnabled()) {
+                tb->click();
+                QCoreApplication::processEvents();
+            }
+        }
+
+        // 2. Click '+' new tab button -> adds Untitled tab & focuses it.
+        const auto headerBtns = w.findChildren<QPushButton *>(QStringLiteral("iconOnlyBtn"));
+        QPushButton *plusBtn = nullptr;
+        for (QPushButton *b : headerBtns) {
+            if (b->toolTip().contains(QStringLiteral("New tab"))) {
+                plusBtn = b;
+                break;
+            }
+        }
+        QVERIFY(plusBtn != nullptr);
+        plusBtn->click();
+        QCOMPARE(w.tabCount(), 9);
+        QVERIFY(w.currentEditor() != nullptr);
+        QCOMPARE(w.currentEditor()->displayName(), QStringLiteral("Untitled"));
+
+        // 3. Typing + Tab inserts 2 spaces.
+        auto *ed = w.currentEditor();
+        QTest::keyClick(ed, Qt::Key_Tab);
+        QCOMPARE(ed->toPlainText(), QStringLiteral("  "));
+
+        // 4. Reorder tab 0 -> 2 and verify QStackedWidget stays synced with QTabBar.
+        const QString tab0Title = bar->tabText(0);
+        bar->moveTab(0, 2);
+        bar->setCurrentIndex(2);
+        QCoreApplication::processEvents();
+        QCOMPARE(bar->tabText(2), tab0Title);
+        QVERIFY(w.currentEditor() != nullptr);
+        QVERIFY(w.currentEditor()->displayName().startsWith(QStringLiteral("2026-12-24-very-long")));
+
+        // 5. Middle-click closes exact tab under cursor.
+        const int countBefore = w.tabCount();
+        const QPoint tabRectCenter = bar->tabRect(bar->currentIndex()).center();
+        QTest::mouseRelease(bar, Qt::MiddleButton, Qt::NoModifier, tabRectCenter);
+        QCOMPARE(w.tabCount(), countBefore - 1);
+
+        // 6. Scroll 80-line editor + Preview scroll preservation across tab switch.
+        bar->setCurrentIndex(0);
+        QCoreApplication::processEvents();
+        w.openOrTogglePreviewTab();
+        auto *preview = w.currentPreview();
+        QVERIFY(preview != nullptr);
+        preview->verticalScrollBar()->setValue(200);
+        const int savedScroll = preview->verticalScrollBar()->value();
+        QVERIFY(savedScroll > 0);
+        const int prevIdx = bar->currentIndex();
+        bar->setCurrentIndex(0);
+        QCoreApplication::processEvents();
+        bar->setCurrentIndex(prevIdx);
+        QCoreApplication::processEvents();
+        QCOMPARE(preview->verticalScrollBar()->value(), savedScroll);
     }
 };
 
