@@ -1,6 +1,11 @@
 # Lyte
 
-Lightweight native Linux text and Markdown editor built with C++20, Qt6 Widgets, and `md4c-html` — **257.9 KiB** stripped, zero Electron, zero WebKit.
+Lightweight native Linux text and Markdown editor built with C++20, Qt6 Widgets, and `md4c-html` — **~260 KiB** stripped, zero Electron, zero WebKit.
+
+<p align="center">
+  <img src="docs/assets/edit-dark.png" alt="Lyte Dark Mode Editor" width="49%" />
+  <img src="docs/assets/preview-light.png" alt="Lyte Light Mode Markdown Preview" width="49%" />
+</p>
 
 ## Highlights
 
