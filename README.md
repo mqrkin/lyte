@@ -79,7 +79,7 @@ makepkg -si
 
 - **Arch Linux / CachyOS**: `sudo pacman -S cmake ninja pkgconf qt6-base md4c`
 - **Fedora**: `sudo dnf install cmake ninja-build pkgconf-pkg-config qt6-qtbase-devel md4c-devel`
-- **Debian / Ubuntu**: `sudo apt install cmake ninja-build pkg-config qt6-base-dev libmd4c-html0-dev`
+- **Debian / Ubuntu**: `sudo apt install cmake ninja-build pkg-config qt6-base-dev libmd4c-dev libmd4c-html0-dev libxkbcommon-dev`
 
 ### Configure, Build, Test & Install
 
