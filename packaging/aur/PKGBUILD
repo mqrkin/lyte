@@ -1,0 +1,26 @@
+# Maintainer: mqrkin <https://github.com/mqrkin/lyte>
+pkgname=lyte
+pkgver=0.1.0
+pkgrel=1
+pkgdesc='Lightweight native Qt6 + md4c text and Markdown editor'
+arch=('x86_64' 'aarch64')
+url='https://github.com/mqrkin/lyte'
+license=('MIT')
+depends=('qt6-base' 'md4c')
+makedepends=('cmake' 'ninja' 'pkgconf')
+source=("${pkgname}-${pkgver}.tar.gz::https://github.com/mqrkin/lyte/archive/refs/tags/v${pkgver}.tar.gz")
+# Run `updpkgsums` after publishing the v0.1.0 release tag.
+sha256sums=('SKIP')
+
+build() {
+    cmake -S "${pkgname}-${pkgver}" -B build -G Ninja \
+        -DCMAKE_BUILD_TYPE=Release \
+        -DCMAKE_INSTALL_PREFIX=/usr \
+        -DLYTE_BUILD_TESTS=OFF
+    cmake --build build
+}
+
+package() {
+    DESTDIR="$pkgdir" cmake --install build --prefix /usr
+    install -Dm644 "${pkgname}-${pkgver}/LICENSE" "$pkgdir/usr/share/licenses/${pkgname}/LICENSE"
+}

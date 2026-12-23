@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Lyte
+GenericName=Text & Markdown Editor
+Comment=Lightweight native text and Markdown editor with Ctrl+Shift+V preview
+Exec=lyte %F
+Icon=lyte
+Terminal=false
+Categories=Utility;TextEditor;
+MimeType=text/plain;text/markdown;text/x-markdown;application/json;application/x-shellscript;text/x-python;text/x-csrc;text/x-chdr;text/x-c++src;text/rust;text/x-go;text/css;text/javascript;application/typescript;text/typescript;application/x-yaml;text/yaml;application/toml;text/xml;application/xml;text/x-log;text/csv;
+StartupNotify=false
+StartupWMClass=lyte

@@ -1,0 +1,48 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            cmake \
+            ninja-build \
+            pkg-config \
+            qt6-base-dev \
+            libmd4c-html0-dev \
+            desktop-file-utils
+
+      - name: Configure and build (Release, -Wall -Wextra -Werror)
+        run: |
+          cmake -S . -B build -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DLYTE_BUILD_TESTS=ON
+          cmake --build build
+
+      - name: Run offscreen Qt6::Test suite
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: |
+          ctest --test-dir build --output-on-failure
+
+      - name: Validate desktop entry
+        run: |
+          desktop-file-validate assets/lyte.desktop
+
+      - name: Package release tarball and verify checksums
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: |
+          ./scripts/package-release.sh --out-dir dist
