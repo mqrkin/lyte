@@ -20,6 +20,7 @@
 #include <QMessageBox>
 #include <QMimeData>
 #include <QMouseEvent>
+#include <QPainter>
 #include <QPushButton>
 #include <QSaveFile>
 #include <QSet>
@@ -27,11 +28,13 @@
 #include <QShortcut>
 #include <QStackedWidget>
 #include <QStringConverter>
+#include <QStyle>
 #include <QStyleHints>
 #include <QTabBar>
 #include <QTextCursor>
 #include <QTextStream>
 #include <QTimer>
+#include <QToolButton>
 #include <QUrl>
 #include <QVBoxLayout>
 #include <QWidget>
@@ -89,7 +92,7 @@ LyteWindow::LyteWindow(QWidget *parent) : QMainWindow(parent) {
     headerBar->setObjectName(QStringLiteral("headerBar"));
     headerBar->setFixedHeight(36);
     auto *headerLayout = new QHBoxLayout(headerBar);
-    headerLayout->setContentsMargins(0, 0, 8, 0);
+    headerLayout->setContentsMargins(0, 0, 0, 0);
     headerLayout->setSpacing(0);
 
     tabBar = new QTabBar(headerBar);
@@ -97,16 +100,23 @@ LyteWindow::LyteWindow(QWidget *parent) : QMainWindow(parent) {
     tabBar->setMovable(true);
     tabBar->setExpanding(false);
     tabBar->setDrawBase(false);
-    tabBar->setElideMode(Qt::ElideNone);
+    tabBar->setElideMode(Qt::ElideMiddle);
     tabBar->setUsesScrollButtons(true);
     tabBar->setFixedHeight(36);
     headerLayout->addWidget(tabBar, 1);
 
     cornerBar = new QWidget(headerBar);
+    cornerBar->setObjectName(QStringLiteral("cornerBar"));
     cornerBar->setFixedHeight(36);
     auto *cornerLayout = new QHBoxLayout(cornerBar);
-    cornerLayout->setContentsMargins(6, 0, 2, 0);
-    cornerLayout->setSpacing(4);
+    cornerLayout->setContentsMargins(6, 0, 6, 0);
+    cornerLayout->setSpacing(3);
+
+    btnNewTab = makeBarBtn(QString(), cornerBar);
+    btnNewTab->setObjectName(QStringLiteral("iconOnlyBtn"));
+    btnNewTab->setIconSize(QSize(14, 14));
+    btnNewTab->setFixedSize(26, 26);
+    btnNewTab->setToolTip(QStringLiteral("New tab (Ctrl+N)"));
 
     btnPreview = makeBarBtn(QStringLiteral("Preview"), cornerBar);
     btnPreview->setIconSize(QSize(14, 14));
@@ -121,6 +131,7 @@ LyteWindow::LyteWindow(QWidget *parent) : QMainWindow(parent) {
     btnTheme->setToolTip(theme.dark ? QStringLiteral("Switch to Light theme (Ctrl+Shift+T)")
                                     : QStringLiteral("Switch to Dark theme (Ctrl+Shift+T)"));
 
+    cornerLayout->addWidget(btnNewTab);
     cornerLayout->addWidget(btnPreview);
     cornerLayout->addWidget(btnSearch);
     cornerLayout->addWidget(btnTheme);
@@ -150,6 +161,7 @@ LyteWindow::LyteWindow(QWidget *parent) : QMainWindow(parent) {
 
     // Compact bottom find/replace bar.
     findBar = new QWidget(root);
+    findBar->setObjectName(QStringLiteral("findBar"));
     findBar->setVisible(false);
     auto *findLayout = new QHBoxLayout(findBar);
     findLayout->setContentsMargins(12, 6, 12, 6);
@@ -157,15 +169,21 @@ LyteWindow::LyteWindow(QWidget *parent) : QMainWindow(parent) {
 
     findInput = new QLineEdit(findBar);
     findInput->setPlaceholderText(QStringLiteral("Find..."));
+    findStatusLabel = new QLabel(findBar);
+    findStatusLabel->setObjectName(QStringLiteral("findStatusLabel"));
+    findStatusLabel->setMinimumWidth(68);
+    findStatusLabel->setAlignment(Qt::AlignCenter);
     replaceInput = new QLineEdit(findBar);
     replaceInput->setPlaceholderText(QStringLiteral("Replace..."));
     replaceInput->setVisible(false);
 
     btnFindPrev = makeBarBtn(QString(), findBar);
+    btnFindPrev->setObjectName(QStringLiteral("iconOnlyBtn"));
     btnFindPrev->setIconSize(QSize(14, 14));
     btnFindPrev->setFixedSize(26, 26);
     btnFindPrev->setToolTip(QStringLiteral("Previous match"));
     btnFindNext = makeBarBtn(QString(), findBar);
+    btnFindNext->setObjectName(QStringLiteral("iconOnlyBtn"));
     btnFindNext->setIconSize(QSize(14, 14));
     btnFindNext->setFixedSize(26, 26);
     btnFindNext->setToolTip(QStringLiteral("Next match"));
@@ -174,11 +192,13 @@ LyteWindow::LyteWindow(QWidget *parent) : QMainWindow(parent) {
     btnReplaceAll = makeBarBtn(QStringLiteral("All"), findBar);
     btnReplaceAll->setVisible(false);
     btnFindClose = makeBarBtn(QString(), findBar);
+    btnFindClose->setObjectName(QStringLiteral("iconOnlyBtn"));
     btnFindClose->setIconSize(QSize(13, 13));
     btnFindClose->setFixedSize(26, 26);
     btnFindClose->setToolTip(QStringLiteral("Close find bar (Esc)"));
 
     findLayout->addWidget(findInput, 2);
+    findLayout->addWidget(findStatusLabel);
     findLayout->addWidget(replaceInput, 2);
     findLayout->addWidget(btnFindPrev);
     findLayout->addWidget(btnFindNext);
@@ -189,6 +209,7 @@ LyteWindow::LyteWindow(QWidget *parent) : QMainWindow(parent) {
 
     // Minimal status bar (24px).
     statusBarWidget = new QWidget(root);
+    statusBarWidget->setObjectName(QStringLiteral("statusBarWidget"));
     statusBarWidget->setFixedHeight(24);
     auto *stLayout = new QHBoxLayout(statusBarWidget);
     stLayout->setContentsMargins(14, 0, 14, 0);
@@ -222,10 +243,12 @@ LyteWindow::LyteWindow(QWidget *parent) : QMainWindow(parent) {
         stack->setCurrentIndex(tabBar->currentIndex());
     });
 
+    connect(btnNewTab, &QPushButton::clicked, this, [this]() { newEditorTab(); });
     connect(btnPreview, &QPushButton::clicked, this, &LyteWindow::openOrTogglePreviewTab);
     connect(btnSearch, &QPushButton::clicked, this, [this]() { openFind(false); });
     connect(btnTheme, &QPushButton::clicked, this, &LyteWindow::toggleTheme);
 
+    connect(findInput, &QLineEdit::textChanged, this, [this]() { updateFindStatus(); });
     connect(findInput, &QLineEdit::returnPressed, this, [this]() { findNext(false); });
     connect(btnFindNext, &QPushButton::clicked, this, [this]() { findNext(false); });
     connect(btnFindPrev, &QPushButton::clicked, this, [this]() { findNext(true); });
@@ -600,6 +623,30 @@ bool LyteWindow::eventFilter(QObject *obj, QEvent *event) {
             }
         }
     }
+    if (event->type() == QEvent::Paint) {
+        if (auto *tb = qobject_cast<QToolButton *>(obj);
+            tb && tb->parentWidget() == tabBar && tb->property("lyteStyledScroller").toBool()) {
+            QPainter p(tb);
+            const QRect r = tb->rect();
+            const bool enabled = tb->isEnabled();
+            const bool hovered = enabled && tb->underMouse();
+            p.fillRect(r, QColor(hovered ? theme.hoverBg : theme.barBg));
+            p.setPen(QColor(theme.border));
+            p.drawLine(r.topLeft(), r.bottomLeft());
+            p.drawLine(r.bottomLeft(), r.bottomRight());
+
+            const bool isLeft = (tb->arrowType() == Qt::LeftArrow) ||
+                                (tb->property("lyteScrollDir").toString() == QStringLiteral("left"));
+            QColor iconCol(hovered ? theme.fg : theme.muted);
+            if (!enabled) {
+                iconCol.setAlphaF(0.32);
+            }
+            const QIcon ic = makeIcon(isLeft ? IconKind::ChevronLeft : IconKind::ChevronRight, iconCol, 14);
+            const QRect iconRect(r.center().x() - 7, r.center().y() - 7, 14, 14);
+            ic.paint(&p, iconRect);
+            return true;
+        }
+    }
     if (event->type() == QEvent::KeyPress) {
         auto *w = qobject_cast<QWidget *>(obj);
         if (obj != this && (!w || w->window() != this)) {
@@ -735,7 +782,7 @@ void LyteWindow::attachTabCloseButton(int idx, QWidget *tabWidget) {
 }
 
 void LyteWindow::styleCloseBtn(QPushButton *btn) const {
-    btn->setIcon(makeIcon(IconKind::Close, QColor(theme.muted), 11));
+    btn->setIcon(makeHoverIcon(IconKind::Close, QColor(theme.muted), QColor(theme.fg), 11));
     btn->setStyleSheet(QStringLiteral(
         "QPushButton { border: none; border-radius: 4px; background: transparent; padding: 0; }"
         "QPushButton:hover { background: %1; }"
@@ -897,6 +944,7 @@ void LyteWindow::openFind(bool withReplace) {
     btnReplaceAll->setVisible(withReplace);
     const QString sel = currentEditor()->textCursor().selectedText();
     if (!sel.isEmpty() && !sel.contains(QChar(0x2029))) findInput->setText(sel);
+    updateFindStatus();
     findInput->setFocus();
     findInput->selectAll();
 }
@@ -909,13 +957,58 @@ void LyteWindow::closeFind() {
 void LyteWindow::findNext(bool backwards) {
     auto *ed = currentEditor();
     const QString q = findInput->text();
-    if (!ed || q.isEmpty()) return;
+    if (!ed || q.isEmpty()) {
+        updateFindStatus();
+        return;
+    }
     const QTextDocument::FindFlags flags = backwards ? QTextDocument::FindBackward : QTextDocument::FindFlags();
     if (!ed->find(q, flags)) {
         QTextCursor c = ed->textCursor();
         c.movePosition(backwards ? QTextCursor::End : QTextCursor::Start);
         ed->setTextCursor(c);
         ed->find(q, flags);
+    }
+    updateFindStatus();
+}
+
+void LyteWindow::updateFindStatus() {
+    if (!findStatusLabel) return;
+    auto *ed = currentEditor();
+    const QString q = findInput->text();
+    if (!ed || q.isEmpty()) {
+        findStatusLabel->clear();
+        findStatusLabel->setProperty("noMatch", false);
+        findStatusLabel->style()->unpolish(findStatusLabel);
+        findStatusLabel->style()->polish(findStatusLabel);
+        return;
+    }
+
+    const QString text = ed->toPlainText();
+    int total = 0;
+    int current = 0;
+    const QTextCursor cur = ed->textCursor();
+    const int selStart = cur.selectionStart();
+    qsizetype pos = 0;
+    while ((pos = text.indexOf(q, pos, Qt::CaseInsensitive)) != -1) {
+        ++total;
+        if (pos == selStart) {
+            current = total;
+        }
+        pos += q.size();
+    }
+
+    const bool noMatch = (total == 0);
+    if (noMatch) {
+        findStatusLabel->setText(QStringLiteral("No results"));
+    } else if (current > 0) {
+        findStatusLabel->setText(QStringLiteral("%1 / %2").arg(current).arg(total));
+    } else {
+        findStatusLabel->setText(QStringLiteral("%1 found").arg(total));
+    }
+    if (findStatusLabel->property("noMatch").toBool() != noMatch) {
+        findStatusLabel->setProperty("noMatch", noMatch);
+        findStatusLabel->style()->unpolish(findStatusLabel);
+        findStatusLabel->style()->polish(findStatusLabel);
     }
 }
 
@@ -939,6 +1032,7 @@ void LyteWindow::replaceAll() {
     c.select(QTextCursor::Document);
     c.insertText(text);
     c.endEditBlock();
+    updateFindStatus();
 }
 
 void LyteWindow::setZoom(int pt) {
@@ -1049,26 +1143,43 @@ void LyteWindow::applyTheme() {
 
     const QString uiCss = cssFontStack(uiFontFamily, QStringLiteral("sans-serif"));
     const QString monoCss = cssFontStack(monoFontFamily, QStringLiteral("monospace"));
+    const QString scrollIdle = theme.dark ? QStringLiteral("#3F3F46") : QStringLiteral("#D4D4D8");
+    const QString scrollHover = theme.dark ? QStringLiteral("#71717A") : QStringLiteral("#A1A1AA");
+    const QString noMatchColor = theme.dark ? QStringLiteral("#FB7185") : QStringLiteral("#E11D48");
 
     const QString style = QStringLiteral(
         "QMainWindow, QWidget { background-color: %1; color: %2; }\n"
         "QPlainTextEdit { background-color: %1; color: %2; font-family: %11; font-size: %9pt; font-weight: 400; selection-background-color: %3; selection-color: #FFFFFF; }\n"
         "QTextBrowser { background-color: %1; color: %2; font-family: %10; font-weight: 400; selection-background-color: %3; selection-color: #FFFFFF; }\n"
         "QTabBar { background: %5; border: none; font-family: %10; font-size: 10pt; font-weight: 400; }\n"
-        "QTabBar::tab { background: %6; color: %7; height: 35px; padding: 0 12px 0 14px; border: none; border-right: 1px solid %4; min-width: 110px; max-width: 480px; font-weight: 400; }\n"
-        "QTabBar::tab:selected { background: %1; color: %2; font-weight: 600; }\n"
+        "QTabBar::tear { width: 0px; border: none; image: none; }\n"
+        "QTabBar::scroller { width: 52px; }\n"
+        "QTabBar QToolButton { background: %5; border: none; border-left: 1px solid %4; border-bottom: 1px solid %4; border-radius: 0px; margin: 0px; padding: 0px; }\n"
+        "QTabBar QToolButton:hover { background: %8; }\n"
+        "QTabBar QToolButton:disabled { background: %5; }\n"
+        "QTabBar QToolButton::left-arrow, QTabBar QToolButton::right-arrow { image: none; width: 0px; height: 0px; }\n"
+        "QTabBar::tab { background: %6; color: %7; height: 35px; padding: 0 10px 0 12px; border: none; border-right: 1px solid %4; border-bottom: 1px solid %4; min-width: 96px; max-width: 220px; font-weight: 400; }\n"
+        "QTabBar::tab:selected { background: %1; color: %2; font-weight: 600; border-top: 2px solid %3; border-bottom: 1px solid %1; height: 33px; }\n"
         "QTabBar::tab:hover:!selected { background: %8; color: %2; }\n"
         "QLineEdit { background: %1; color: %2; border: 1px solid %4; border-radius: 5px; padding: 3px 8px; font-family: %10; font-size: 10pt; font-weight: 400; }\n"
         "QLineEdit:focus { border-color: %3; }\n"
-        "QScrollBar:vertical { background: transparent; width: 8px; margin: 0; }\n"
-        "QScrollBar::handle:vertical { background: %4; border-radius: 4px; min-height: 28px; }\n"
+        "QToolTip { background: %5; color: %2; border: 1px solid %4; border-radius: 5px; padding: 4px 8px; font-family: %10; font-size: 9pt; }\n"
+        "QMenu { background: %5; color: %2; border: 1px solid %4; border-radius: 6px; padding: 4px; font-family: %10; font-size: 9.5pt; }\n"
+        "QMenu::item { padding: 5px 22px 5px 12px; border-radius: 4px; }\n"
+        "QMenu::item:selected { background: %8; color: %2; }\n"
+        "QMenu::item:disabled { color: %7; }\n"
+        "QMenu::separator { height: 1px; background: %4; margin: 4px 8px; }\n"
+        "QScrollBar:vertical { background: transparent; width: 8px; margin: 2px 1px; }\n"
+        "QScrollBar::handle:vertical { background: %12; border-radius: 3px; min-height: 28px; }\n"
+        "QScrollBar::handle:vertical:hover { background: %13; }\n"
         "QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height: 0; }\n"
-        "QScrollBar:horizontal { background: transparent; height: 8px; margin: 0; }\n"
-        "QScrollBar::handle:horizontal { background: %4; border-radius: 4px; min-width: 28px; }\n"
+        "QScrollBar:horizontal { background: transparent; height: 8px; margin: 1px 2px; }\n"
+        "QScrollBar::handle:horizontal { background: %12; border-radius: 3px; min-width: 28px; }\n"
+        "QScrollBar::handle:horizontal:hover { background: %13; }\n"
         "QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal { width: 0; }\n"
     ).arg(theme.bg, theme.fg, theme.accent, theme.border,
           theme.barBg, theme.tabInactiveBg, theme.muted, theme.hoverBg,
-          QString::number(fontPt), uiCss, monoCss);
+          QString::number(fontPt), uiCss, monoCss, scrollIdle, scrollHover);
     setStyleSheet(style);
 
     headerBar->setStyleSheet(QStringLiteral(
@@ -1076,17 +1187,20 @@ void LyteWindow::applyTheme() {
     ).arg(theme.barBg, theme.border));
 
     cornerBar->setStyleSheet(QStringLiteral(
-        "QWidget { background: transparent; }"
-        "QPushButton { border: none; border-radius: 5px; padding: 4px 9px; color: %1; background: transparent; font-family: %4; font-size: 10pt; font-weight: 400; }"
+        "QWidget#cornerBar { background: %5; border-left: 1px solid %6; border-bottom: 1px solid %6; }"
+        "QPushButton { border: none; border-radius: 5px; padding: 4px 8px; color: %1; background: transparent; font-family: %4; font-size: 9.5pt; font-weight: 400; }"
         "QPushButton#iconOnlyBtn { padding: 0px; }"
         "QPushButton:hover { background: %2; color: %3; }"
-    ).arg(theme.muted, theme.hoverBg, theme.fg, uiCss));
+    ).arg(theme.muted, theme.hoverBg, theme.fg, uiCss, theme.barBg, theme.border));
 
     findBar->setStyleSheet(QStringLiteral(
-        "QWidget { background: %1; border-top: 1px solid %2; }"
+        "QWidget#findBar { background: %1; border-top: 1px solid %2; }"
+        "QLabel#findStatusLabel { border: none; color: %6; background: transparent; font-family: %5; font-size: 9pt; font-weight: 400; }"
+        "QLabel#findStatusLabel[noMatch=\"true\"] { color: %7; }"
         "QPushButton { border: none; border-radius: 5px; padding: 4px 10px; color: %3; background: transparent; font-family: %5; font-size: 10pt; font-weight: 400; }"
+        "QPushButton#iconOnlyBtn { padding: 0px; }"
         "QPushButton:hover { background: %4; }"
-    ).arg(theme.barBg, theme.border, theme.fg, theme.hoverBg, uiCss));
+    ).arg(theme.barBg, theme.border, theme.fg, theme.hoverBg, uiCss, theme.muted, noMatchColor));
 
     externalBanner->setStyleSheet(QStringLiteral(
         "QWidget#externalBanner { background: %1; border-bottom: 1px solid %2; }"
@@ -1096,26 +1210,54 @@ void LyteWindow::applyTheme() {
     ).arg(theme.barBg, theme.border, theme.fg, theme.hoverBg, uiCss));
 
     statusBarWidget->setStyleSheet(QStringLiteral(
-        "QWidget { background: %1; border-top: 1px solid %2; }"
-        "QLabel { border: none; color: %3; font-family: %4; font-size: 9pt; font-weight: 400; }"
+        "QWidget#statusBarWidget { background: %1; border-top: 1px solid %2; }"
+        "QLabel { border: none; background: transparent; color: %3; font-family: %4; font-size: 9pt; font-weight: 400; }"
     ).arg(theme.barBg, theme.border, theme.muted, uiCss));
     updateIcons();
+    styleTabScrollButtons();
     applyingTheme = false;
+}
+
+void LyteWindow::styleTabScrollButtons() {
+    const auto buttons = tabBar->findChildren<QToolButton *>(QString(), Qt::FindDirectChildrenOnly);
+    for (int i = 0; i < buttons.size(); ++i) {
+        QToolButton *tb = buttons[i];
+        QString dir = tb->property("lyteScrollDir").toString();
+        if (dir.isEmpty()) {
+            if (tb->arrowType() == Qt::LeftArrow) {
+                dir = QStringLiteral("left");
+            } else if (tb->arrowType() == Qt::RightArrow) {
+                dir = QStringLiteral("right");
+            } else {
+                dir = (i == 0) ? QStringLiteral("left") : QStringLiteral("right");
+            }
+            tb->setProperty("lyteScrollDir", dir);
+        }
+        if (!tb->property("lyteStyledScroller").toBool()) {
+            tb->setProperty("lyteStyledScroller", true);
+            tb->installEventFilter(this);
+        }
+        tb->setAutoRaise(true);
+        tb->setFocusPolicy(Qt::NoFocus);
+        tb->setCursor(Qt::PointingHandCursor);
+        tb->update();
+    }
 }
 
 void LyteWindow::updateIcons() {
     const QColor mutedCol(theme.muted);
     const QColor fgCol(theme.fg);
     const bool inPreview = (currentPreview() != nullptr);
-    btnPreview->setIcon(makeIcon(inPreview ? IconKind::Code : IconKind::Eye, mutedCol, 14));
-    btnSearch->setIcon(makeIcon(IconKind::Search, mutedCol, 14));
-    btnTheme->setIcon(makeIcon(theme.dark ? IconKind::Sun : IconKind::Moon, mutedCol, 15));
+    btnNewTab->setIcon(makeHoverIcon(IconKind::Plus, mutedCol, fgCol, 14));
+    btnPreview->setIcon(makeHoverIcon(inPreview ? IconKind::Code : IconKind::Eye, mutedCol, fgCol, 14));
+    btnSearch->setIcon(makeHoverIcon(IconKind::Search, mutedCol, fgCol, 14));
+    btnTheme->setIcon(makeHoverIcon(theme.dark ? IconKind::Sun : IconKind::Moon, mutedCol, fgCol, 15));
     btnTheme->setToolTip(theme.dark ? QStringLiteral("Switch to Light theme (Ctrl+Shift+T)")
                                     : QStringLiteral("Switch to Dark theme (Ctrl+Shift+T)"));
-    btnFindPrev->setIcon(makeIcon(IconKind::ChevronUp, fgCol, 14));
-    btnFindNext->setIcon(makeIcon(IconKind::ChevronDown, fgCol, 14));
-    btnFindClose->setIcon(makeIcon(IconKind::Close, mutedCol, 13));
-    btnExternalReload->setIcon(makeIcon(IconKind::RefreshCw, fgCol, 13));
+    btnFindPrev->setIcon(makeHoverIcon(IconKind::ChevronUp, mutedCol, fgCol, 14));
+    btnFindNext->setIcon(makeHoverIcon(IconKind::ChevronDown, mutedCol, fgCol, 14));
+    btnFindClose->setIcon(makeHoverIcon(IconKind::Close, mutedCol, fgCol, 13));
+    btnExternalReload->setIcon(makeHoverIcon(IconKind::RefreshCw, fgCol, fgCol, 13));
 }
 
 void LyteWindow::updateTabTitle(EditorTab *ed) {
@@ -1154,7 +1296,7 @@ void LyteWindow::updateStatus() {
         const bool md = ed->isMarkdown();
         btnPreview->setVisible(md);
         btnPreview->setText(QStringLiteral("Preview"));
-        btnPreview->setIcon(makeIcon(IconKind::Eye, QColor(theme.muted), 14));
+        btnPreview->setIcon(makeHoverIcon(IconKind::Eye, QColor(theme.muted), QColor(theme.fg), 14));
         stRight->setText(md ? QStringLiteral("Markdown  ·  Ctrl+Shift+V Preview tab")
                             : QStringLiteral("Plain Text"));
     } else if (auto *p = currentPreview()) {
@@ -1163,7 +1305,7 @@ void LyteWindow::updateStatus() {
         stRight->setText(QStringLiteral("Markdown Preview  ·  Ctrl+Shift+V Source  ·  Ctrl+W Close tab"));
         btnPreview->setVisible(true);
         btnPreview->setText(QStringLiteral("Source"));
-        btnPreview->setIcon(makeIcon(IconKind::Code, QColor(theme.muted), 14));
+        btnPreview->setIcon(makeHoverIcon(IconKind::Code, QColor(theme.muted), QColor(theme.fg), 14));
     }
 }
 

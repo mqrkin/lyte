@@ -13,10 +13,14 @@ enum class IconKind {
     Moon,
     ChevronUp,
     ChevronDown,
+    ChevronLeft,
+    ChevronRight,
+    Plus,
     Close,
     RefreshCw,
 };
 
 QIcon makeIcon(IconKind kind, const QColor &color, int sizePx = 15);
+QIcon makeHoverIcon(IconKind kind, const QColor &normalColor, const QColor &hoverColor, int sizePx = 15);
 
 } // namespace lyte

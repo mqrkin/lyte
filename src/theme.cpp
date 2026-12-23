@@ -191,7 +191,6 @@ QString resolveUiFontFamily() {
 QString resolveMonoFontFamily() {
     static const QStringList candidates = {
         QStringLiteral("Adwaita Mono"),
-        QStringLiteral("JetBrains Mono"),
         QStringLiteral("DejaVu Sans Mono"),
         QStringLiteral("Liberation Mono")
     };

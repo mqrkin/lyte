@@ -1,10 +1,15 @@
 #include "editor.hpp"
 #include "window.hpp"
 
+#include <QDir>
 #include <QFile>
+#include <QLabel>
+#include <QPixmap>
 #include <QSaveFile>
 #include <QSettings>
+#include <QTabBar>
 #include <QTemporaryDir>
+#include <QToolButton>
 #include <QtTest/QtTest>
 
 #include <memory>
@@ -201,6 +206,68 @@ private slots:
             lyte::LyteWindow w3;
             w3.setSuppressDialogsForTesting(true);
             QCOMPARE(w3.isDarkMode(), !targetDark);
+        }
+    }
+
+    void tab_scrollers_and_find_status_render_cleanly_with_six_long_tabs() {
+        QTemporaryDir work;
+        QVERIFY(work.isValid());
+
+        lyte::LyteWindow w;
+        w.setSuppressDialogsForTesting(true);
+        w.resize(860, 560);
+        w.show();
+
+        const QStringList names = {
+            QStringLiteral("2026-12-23-architecture-notes-long-title.md"),
+            QStringLiteral("2026-12-23-design-review-checklist-text.md"),
+            QStringLiteral("pipewire-routing-and-latency-benchmarks.md"),
+            QStringLiteral("wayland-protocols-xdg-portal-theme-sync.md"),
+            QStringLiteral("qt6-lucide-vector-icons-design-spec.md"),
+            QStringLiteral("release-checklist-ubuntu-fedora-arch.md"),
+        };
+        for (const QString &name : names) {
+            const QString p = work.filePath(name);
+            QVERIFY(atomicWriteUtf8(
+                p,
+                QStringLiteral("# %1\n\nLyte native C++20/Qt6 editor.\nLyte matches count test.\nLyte third line.\n")
+                    .arg(name)));
+            QVERIFY(w.openFile(p));
+        }
+
+        auto *bar = w.findChild<QTabBar *>();
+        QVERIFY(bar != nullptr);
+        QCOMPARE(bar->elideMode(), Qt::ElideMiddle);
+        const auto scrollers = bar->findChildren<QToolButton *>(QString(), Qt::FindDirectChildrenOnly);
+        QVERIFY(scrollers.size() >= 2);
+        for (QToolButton *tb : scrollers) {
+            QVERIFY(tb->property("lyteStyledScroller").toBool());
+            QVERIFY(!tb->property("lyteScrollDir").toString().isEmpty());
+        }
+
+        w.openFindBar(false);
+        w.setFindText(QStringLiteral("Lyte"));
+        w.triggerFindNext(false);
+        auto *statusLbl = w.findChild<QLabel *>(QStringLiteral("findStatusLabel"));
+        QVERIFY(statusLbl != nullptr);
+        QCOMPARE(statusLbl->text(), QStringLiteral("1 / 3"));
+
+        w.setFindText(QStringLiteral("definitely_no_such_token_xyz"));
+        QCOMPARE(statusLbl->text(), QStringLiteral("No results"));
+
+        const QString shotDir = qEnvironmentVariable("LYTE_SHOT_6TABS_DIR");
+        if (!shotDir.isEmpty()) {
+            QDir().mkpath(shotDir);
+            w.setFindText(QStringLiteral("Lyte"));
+            w.triggerFindNext(false);
+
+            w.setDarkMode(false, false);
+            QCoreApplication::processEvents();
+            QVERIFY(w.grab().save(shotDir + QStringLiteral("/six-tabs-light.png")));
+
+            w.setDarkMode(true, false);
+            QCoreApplication::processEvents();
+            QVERIFY(w.grab().save(shotDir + QStringLiteral("/six-tabs-dark.png")));
         }
     }
 };

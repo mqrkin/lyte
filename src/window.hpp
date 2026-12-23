@@ -84,6 +84,7 @@ private:
     void openFind(bool withReplace);
     void closeFind();
     void findNext(bool backwards);
+    void updateFindStatus();
     void replaceCurrent();
     void replaceAll();
     void setZoom(int pt);
@@ -92,6 +93,7 @@ private:
     void applySystemDark(bool dark);
     void applyTheme();
     void updateIcons();
+    void styleTabScrollButtons();
 
     void updateTabTitle(EditorTab *ed);
     void updateWindowTitle();
@@ -113,12 +115,14 @@ private:
     QTabBar *tabBar = nullptr;
     QStackedWidget *stack = nullptr;
     QWidget *cornerBar = nullptr;
+    QPushButton *btnNewTab = nullptr;
     QPushButton *btnPreview = nullptr;
     QPushButton *btnSearch = nullptr;
     QPushButton *btnTheme = nullptr;
 
     QWidget *findBar = nullptr;
     QLineEdit *findInput = nullptr;
+    QLabel *findStatusLabel = nullptr;
     QLineEdit *replaceInput = nullptr;
     QPushButton *btnFindPrev = nullptr;
     QPushButton *btnFindNext = nullptr;
