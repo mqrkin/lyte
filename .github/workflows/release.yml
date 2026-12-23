@@ -28,6 +28,7 @@ jobs:
             libxkbcommon-dev \
             dpkg-dev \
             fakeroot \
+            file \
             desktop-file-utils
 
       - name: Configure and build Release
