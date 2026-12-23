@@ -986,6 +986,7 @@ void LyteWindow::setupSystemThemeSync() {
 
     // 3. Fallback when xdg-desktop-portal DBus is unavailable.
     if (!portalConnected) {
+#if QT_VERSION >= QT_VERSION_CHECK(6, 5, 0)
         if (!isQt6ctPlatformTheme()) {
             if (auto *hints = QGuiApplication::styleHints()) {
                 connect(hints, &QStyleHints::colorSchemeChanged, this,
@@ -995,6 +996,7 @@ void LyteWindow::setupSystemThemeSync() {
                         });
             }
         }
+#endif
         const QString gtkDir = QDir::homePath() + QStringLiteral("/.config/gtk-4.0");
         const QString gtkIni = gtkDir + QStringLiteral("/settings.ini");
         gtkWatcher = new QFileSystemWatcher(this);

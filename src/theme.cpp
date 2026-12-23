@@ -144,6 +144,7 @@ bool detectSystemDark() {
     if (auto dark = detectPortalDark()) return *dark;
     if (auto dark = readRuntimeThemeMode()) return *dark;
     if (auto dark = detectGtkDark()) return *dark;
+#if QT_VERSION >= QT_VERSION_CHECK(6, 5, 0)
     if (!isQt6ctPlatformTheme()) {
         if (auto *hints = QGuiApplication::styleHints()) {
             const auto scheme = hints->colorScheme();
@@ -151,6 +152,7 @@ bool detectSystemDark() {
             if (scheme == Qt::ColorScheme::Light) return false;
         }
     }
+#endif
     if (QApplication::instance()) {
         return QApplication::palette().color(QPalette::Window).lightness() < 128;
     }
