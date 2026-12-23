@@ -38,8 +38,10 @@ private slots:
         QVERIFY(htmlDark.contains(QStringLiteral("<table class=\"mdtable\"")));
         QVERIFY(htmlDark.contains(QStringLiteral("chk-on")));
         QVERIFY(htmlDark.contains(QStringLiteral("chk-off")));
-        QVERIFY(htmlDark.contains(QStringLiteral("<table class=\"codeblock\"")));
-        QVERIFY(htmlDark.contains(QStringLiteral("<table class=\"quote\"")));
+        QVERIFY(htmlDark.contains(QStringLiteral("<pre><code")));
+        QVERIFY(!htmlDark.contains(QStringLiteral("<table class=\"codeblock\"")));
+        QVERIFY(htmlDark.contains(QStringLiteral("<blockquote>")));
+        QVERIFY(!htmlDark.contains(QStringLiteral("<table class=\"quote\"")));
         QVERIFY(htmlDark.contains(QStringLiteral("Привет, мир!")));
         QVERIFY(htmlDark.contains(QStringLiteral("&lt;script&gt;alert(1)&lt;/script&gt;")));
         QVERIFY(!htmlDark.contains(QStringLiteral("<script>alert(1)</script>")));

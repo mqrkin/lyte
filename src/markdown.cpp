@@ -169,27 +169,13 @@ QString renderMarkdownToHtml(const QString &markdown,
     html.replace(QStringLiteral("<li class=\"task-list-item\">"),
                  QStringLiteral("<li style=\"list-style-type: none;\">"));
 
-    static const QRegularExpression preRe(QStringLiteral("<pre>(.*?)</pre>"),
-                                          QRegularExpression::DotMatchesEverythingOption);
-    html.replace(preRe,
-                 QStringLiteral("<table class=\"codeblock\" width=\"100%\" cellspacing=\"0\" cellpadding=\"10\">"
-                                "<tr><td><pre>\\1</pre></td></tr></table>"));
-
+    // Keep <pre> and <blockquote> as native block elements (never <table> wrappers)
+    // so QTextBrowser text selection drags smoothly character-by-character across blocks.
     html.replace(QStringLiteral("<table>"),
                  QStringLiteral("<table class=\"mdtable\" cellspacing=\"0\" cellpadding=\"7\">"));
 
-    static const QRegularExpression bqRe(QStringLiteral("<blockquote>(.*?)</blockquote>"),
-                                         QRegularExpression::DotMatchesEverythingOption);
-    html.replace(bqRe,
-                 QStringLiteral("<table class=\"quote\" width=\"100%\" cellspacing=\"0\" cellpadding=\"0\">"
-                                "<tr><td width=\"3\" class=\"qbar\"></td>"
-                                "<td class=\"qbody\">\\1</td></tr></table>"));
-
     static const QRegularExpression hrTagRe(QStringLiteral("<hr\\s*/?>"));
-    html.replace(hrTagRe,
-                 QStringLiteral("<table class=\"hrbar\" width=\"100%\" cellspacing=\"0\" cellpadding=\"0\">"
-                                "<tr><td height=\"1\" bgcolor=\"%1\"></td></tr></table>")
-                     .arg(t.border));
+    html.replace(hrTagRe, QStringLiteral("<p class=\"hrline\"></p>"));
 
     const int h1 = baseFontPt + 9;
     const int h2 = baseFontPt + 5;
@@ -202,7 +188,7 @@ QString renderMarkdownToHtml(const QString &markdown,
     const QString monoCssFont = cssFontList(resolvedMono, QStringLiteral("monospace"));
 
     const QString css = QStringLiteral(
-        "body { background-color: %1; color: %2; font-family: %16; "
+        "body { background-color: %1; color: %2; font-family: %15; "
         "font-weight: normal; font-size: %3pt; line-height: 1.55; margin: 0; }\n"
         "h1 { font-size: %4pt; font-weight: bold; color: %2; margin-top: 14px; margin-bottom: 10px; }\n"
         "h2 { font-size: %5pt; font-weight: bold; color: %2; margin-top: 18px; margin-bottom: 8px; }\n"
@@ -210,26 +196,28 @@ QString renderMarkdownToHtml(const QString &markdown,
         "h4, h5, h6 { font-size: %3pt; font-weight: bold; color: %7; margin-top: 12px; margin-bottom: 4px; }\n"
         "strong, b { font-weight: bold; }\n"
         "p { margin-top: 4px; margin-bottom: 10px; font-weight: normal; }\n"
+        "p.hrline { border-top: 1px solid %9; margin-top: 14px; margin-bottom: 14px; font-size: 1pt; }\n"
         "a { color: %8; text-decoration: underline; }\n"
         "ul, ol { margin-top: 4px; margin-bottom: 10px; }\n"
         "li { margin-bottom: 5px; font-weight: normal; }\n"
-        "table.hrbar { margin-top: 14px; margin-bottom: 14px; }\n"
-        "code { font-family: %17; font-weight: normal; font-size: %10pt; background-color: %11; color: %12; }\n"
-        "pre { font-family: %17; font-weight: normal; font-size: %10pt; color: %12; margin: 0; white-space: pre-wrap; }\n"
+        "code { font-family: %16; font-weight: normal; font-size: %10pt; background-color: %11; color: %12; }\n"
+        "pre { font-family: %16; font-weight: normal; font-size: %10pt; background-color: %11; color: %12; "
+        "margin-top: 8px; margin-bottom: 12px; margin-left: 0; margin-right: 0; "
+        "padding-top: 10px; padding-bottom: 10px; padding-left: 12px; padding-right: 12px; "
+        "white-space: pre-wrap; }\n"
         "pre code { background-color: transparent; }\n"
-        "table.codeblock { background-color: %11; border: 1px solid %9; margin-top: 8px; margin-bottom: 12px; }\n"
+        "blockquote { background-color: %14; color: %7; margin-top: 8px; margin-bottom: 12px; "
+        "margin-left: 0; margin-right: 0; padding-top: 6px; padding-bottom: 6px; "
+        "padding-left: 12px; padding-right: 12px; }\n"
         "table.mdtable { border-collapse: collapse; margin-top: 10px; margin-bottom: 14px; }\n"
         "table.mdtable th { background-color: %13; color: %2; font-weight: bold; border: 1px solid %9; text-align: left; }\n"
         "table.mdtable td { border: 1px solid %9; }\n"
-        "table.quote { margin-top: 8px; margin-bottom: 12px; }\n"
-        "td.qbar { background-color: %14; }\n"
-        "td.qbody { background-color: %15; color: %7; padding: 8px 12px; }\n"
         ".chk-on { color: %8; font-weight: bold; }\n"
         ".chk-off { color: %7; }\n"
     ).arg(t.bg, t.fg, QString::number(baseFontPt),
           QString::number(h1), QString::number(h2), QString::number(h3),
           t.muted, t.linkFg, t.border, QString::number(codePt),
-          t.codeBg, t.codeFg, t.tableHeaderBg, t.quoteBorder, t.quoteBg,
+          t.codeBg, t.codeFg, t.tableHeaderBg, t.quoteBg,
           uiCssFont, monoCssFont);
 
     return QStringLiteral("<!DOCTYPE html><html><head><meta charset=\"utf-8\"><style>%1</style></head>"
