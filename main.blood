@@ -1,0 +1,724 @@
+namespace blyte
+
+priv const WINDOW_W: f32 = 980.0
+priv const WINDOW_H: f32 = 700.0
+priv const MIN_FONT_PT: f32 = 9.0
+priv const MAX_FONT_PT: f32 = 28.0
+
+@derive(Eq, Show, Copy)
+enum DialogKind { None, Open, SaveAs }
+
+enum Msg {
+    Edit(ui.EditorChange)
+    SwitchTab(u64)
+    NewTab
+    CloseTab
+    OpenDialog
+    Save
+    SaveAsDialog
+    DialogPath(str)
+    DialogConfirm
+    DialogCancel
+    ToggleTheme
+    TogglePreview
+    ToggleFind
+    FindQuery(str)
+    ReplaceQuery(str)
+    FindNext
+    FindPrev
+    ReplaceOne
+    ReplaceAll
+    CloseFind
+    Quit
+    ZoomIn
+    ZoomOut
+    ZoomReset
+}
+
+struct Tab {
+    doc: ui.SharedDocument
+    pane: ui.authority.Owner
+    path: str = ""
+    saved: str = ""
+    search_from: u64 = 0u64
+    match_start: u64 = 0u64
+    match_end: u64 = 0u64
+    has_match: bool = false
+}
+
+struct State {
+    tabs: Vec<Tab>
+    active: u64 = 0u64
+    dark: bool = true
+    preview: bool = false
+    font_pt: f32 = 14.0
+    dialog: DialogKind = DialogKind.None
+    dialog_path: str = ""
+    find_open: bool = false
+    find_query: str = ""
+    replace_query: str = ""
+    find_status: str = ""
+    status: str = ""
+    doc_seq: u64 = 0u64
+}
+
+priv fn base_name(path: str) -> str {
+    if path.len() == 0u64 { return "Untitled" }
+    let start = 0u64
+    for i in 0..path.len() {
+        if path.byte(i) == 47u8 { start = i + 1u64 }
+    }
+    if start >= path.len() { return path.clone() }
+    path[start..path.len()].clone()
+}
+
+priv fn path_suffix(path: str) -> str {
+    let n = path.len()
+    let dot = 0u64
+    let has = false
+    for i in 0..n {
+        if path.byte(i) == 47u8 {
+            has = false
+            dot = 0u64
+        } else if path.byte(i) == 46u8 {
+            has = true
+            dot = i
+        }
+    }
+    if !has || dot + 1u64 >= n { return "" }
+    path[dot + 1u64..n].clone()
+}
+
+priv fn is_markdown_path(path: str) -> bool {
+    let ext = path_suffix(path)
+    ext == "md" || ext == "markdown" || ext == "mdx" || ext == "mkd" ||
+        ext == "MD" || ext == "MARKDOWN" || ext == "MDX" || ext == "MKD"
+}
+
+priv fn count_lines(text: str) -> u64 {
+    let n = 1u64
+    for i in 0..text.len() {
+        if text.byte(i) == 10u8 { n += 1u64 }
+    }
+    n
+}
+
+priv fn expand_home(raw: str) -> str needs { std.sys.Env } {
+    let p = raw.trim().clone()
+    if p == "~" {
+        return std.sys.Env.var("HOME") ?? "/"
+    }
+    if p.starts_with("~/") {
+        let home = std.sys.Env.var("HOME") ?? "/"
+        let out = home.clone()
+        out.push(p[1..p.len()])
+        return out
+    }
+    p
+}
+
+priv fn read_file(path: str) -> Option<str> needs { std.sys.Fs } {
+    let r = try { std.sys.Fs.read_text(path)? } catch { std.sys.IoError { .. } => return .None, std.Malformed { .. } => return .None }
+    .Some(r)
+}
+
+priv fn write_file(path: str, text: str) -> bool needs { std.sys.Fs } {
+    try { std.sys.Fs.write_atomic(path, std.bytes.of_str(text))?; true } catch { std.sys.IoError { .. } => false }
+}
+
+priv fn find_from_opt(text: str, query: str, from: u64) -> Option<u64> {
+    if query.len() == 0u64 || query.len() > text.len() || from > text.len() { return .None }
+    match try text.find_from(query, from) {
+        .Ok(i) => .Some(i)
+        .Err(_) => .None
+    }
+}
+
+priv fn find_forward(text: str, query: str, from: u64) -> Option<(u64, u64)> {
+    let q = query.len()
+    if q == 0u64 || q > text.len() { return .None }
+    let start = if from < text.len() { from } else { 0u64 }
+    let opt = find_from_opt(text, query, start)
+    let hit = if opt is .None { find_from_opt(text, query, 0u64) } else { opt }
+    if hit is .Some(i) { return .Some((i, i + q)) }
+    .None
+}
+
+priv fn find_backward(text: str, query: str, from: u64) -> Option<(u64, u64)> {
+    let q = query.len()
+    if q == 0u64 || q > text.len() { return .None }
+    let before: Option<u64> = .None
+    let wrap: Option<u64> = .None
+    let pos = 0u64
+    while pos <= text.len() {
+        let .Some(hit) = find_from_opt(text, query, pos) else { break }
+        wrap = .Some(hit)
+        if hit < from { before = .Some(hit) }
+        pos = hit + 1u64
+    }
+    let chosen = if before is .Some(_) { before } else { wrap }
+    if chosen is .Some(i) { return .Some((i, i + q)) }
+    .None
+}
+
+priv fn replace_all_text(text: str, query: str, repl: str) -> str {
+    if query.len() == 0u64 { return text.clone() }
+    let out = ""
+    let last = 0u64
+    let pos = 0u64
+    while pos <= text.len() {
+        let .Some(hit) = find_from_opt(text, query, pos) else { break }
+        out.push(text[last..hit])
+        out.push(repl)
+        last = hit + query.len()
+        pos = last
+    }
+    out.push(text[last..text.len()])
+    out
+}
+
+priv fn replace_once_text(text: str, from: u64, query: str, repl: str) -> Option<(str, u64)> {
+    let q = query.len()
+    if q == 0u64 { return .None }
+    let start = if from < text.len() { from } else { 0u64 }
+    let first = find_from_opt(text, query, start)
+    let .Some(hit) = (if first is .None { find_from_opt(text, query, 0u64) } else { first }) else { return .None }
+    let out = ""
+    out.push(text[0..hit])
+    out.push(repl)
+    out.push(text[hit + q..text.len()])
+    .Some((out, hit + repl.len()))
+}
+
+priv fn clean_inline(line: str) -> str {
+    let s = line.clone()
+    s = s.replace("**", "").replace("__", "").replace("~~", "").replace("`", "")
+    s
+}
+
+/// Lightweight plain-text preview: headings, quotes, lists and fences lose syntax markers.
+priv fn preview_text(src: str) -> str {
+    let out = ""
+    let in_code = false
+    let lines = src.split("\n")
+    for line in lines {
+        let trimmed = line.trim()
+        if trimmed.starts_with("```") {
+            in_code = !in_code
+            out.push("\n")
+            continue
+        }
+        if in_code {
+            out.push(line)
+            out.push("\n")
+            continue
+        }
+        if trimmed.len() == 0u64 {
+            out.push("\n")
+            continue
+        }
+        let rest = trimmed.clone()
+        let bullet = false
+        let prefix = ""
+        if rest.starts_with("> ") {
+            rest = rest[2..rest.len()].clone()
+            prefix.push("│ ")
+        }
+        if rest.starts_with("- ") || rest.starts_with("* ") || rest.starts_with("+ ") {
+            rest = rest[2..rest.len()].clone()
+            bullet = true
+            prefix.push("• ")
+        }
+        while rest.len() > 0u64 && rest.byte(0u64) == 35u8 {
+            rest = rest[1..rest.len()].clone()
+        }
+        let cleaned = clean_inline(rest.trim())
+        if cleaned.len() == 0u64 { continue }
+        if bullet || prefix.len() > 0u64 {
+            out.push(prefix)
+        }
+        out.push(cleaned)
+        out.push("\n")
+    }
+    out
+}
+
+priv fn fresh_state() -> State {
+    State { tabs: Vec.with_capacity<Tab>(4) }
+}
+
+priv fn doc_id(seq: u64) -> ui.Id {
+    ui.Id.child(ui.Id.root(), "doc-${seq}")
+}
+
+priv fn add_tab(mut s: State, move text: str, path: str) {
+    let seq = s.doc_seq
+    s.doc_seq += 1u64
+    let id = doc_id(seq)
+    let saved = text.clone()
+    let .Some(doc) = ui.SharedDocument.new(id, move text, ui.doc.HistoryLimit {}, 2u64) else { return }
+    let .Some(pane) = doc.mount(ui.key("editor"), 1u64) else { return }
+    s.tabs.push(Tab { doc: move doc, pane, path: path.clone(), saved })
+    s.active = s.tabs.len() - 1u64
+    s.preview = false
+}
+
+priv fn replace_active_doc(mut s: State, move text: str) {
+    if s.tabs.is_empty() { return }
+    let idx = s.active
+    let path = s.tabs.items[idx].path.clone()
+    let saved = s.tabs.items[idx].saved.clone()
+    let seq = s.doc_seq
+    s.doc_seq += 1u64
+    let id = doc_id(seq)
+    let .Some(doc) = ui.SharedDocument.new(id, move text, ui.doc.HistoryLimit {}, 2u64) else { return }
+    let .Some(pane) = doc.mount(ui.key("editor"), 1u64) else { return }
+    s.tabs.items[idx].doc = move doc
+    s.tabs.items[idx].pane = pane
+    s.tabs.items[idx].search_from = 0u64
+    s.tabs.items[idx].has_match = false
+    s.tabs.items[idx].path = path
+    s.tabs.items[idx].saved = saved
+}
+
+priv fn open_path(mut s: State, raw: str) needs { std.sys.Env, std.sys.Fs } {
+    let path = expand_home(raw)
+    if path.len() == 0u64 {
+        s.status = "Path is empty"
+        return
+    }
+    let .Some(text) = read_file(path) else {
+        s.status = "Open failed: ${path}"
+        return
+    }
+    add_tab(mut s, move text, path)
+    s.status = "Opened ${path}"
+    s.dialog = DialogKind.None
+    s.dialog_path = ""
+}
+
+priv fn save_active(mut s: State, save_as: bool, raw: str) needs { std.sys.Env, std.sys.Fs } {
+    if s.tabs.is_empty() { return }
+    let idx = s.active
+    let current = s.tabs.items[idx].path.clone()
+    let explicit = expand_home(raw)
+    let path = if save_as || current.len() == 0u64 {
+        if explicit.len() == 0u64 { current } else { explicit }
+    } else {
+        current
+    }
+    if path.len() == 0u64 {
+        s.dialog = DialogKind.SaveAs
+        s.dialog_path = ""
+        s.status = "Enter a file path"
+        return
+    }
+    let text = s.tabs.items[idx].doc.text().to_owned()
+    if write_file(path, text) {
+        s.tabs.items[idx].path = path.clone()
+        s.tabs.items[idx].saved = text
+        s.status = "Saved ${path}"
+        s.dialog = DialogKind.None
+        s.dialog_path = ""
+    } else {
+        s.status = "Save failed: ${path}"
+    }
+}
+
+priv fn select_range(mut s: State, start: u64, end: u64) -> bool {
+    if s.tabs.is_empty() { return false }
+    let idx = s.active
+    let pane = s.tabs.items[idx].pane
+    let rev = s.tabs.items[idx].doc.rev()
+    let sel = ui.doc.Selection { anchor: start, caret: end }
+    s.tabs.items[idx].doc.position(pane, rev, sel, 0.0)
+}
+
+priv fn do_find(mut s: State, backwards: bool) {
+    if s.tabs.is_empty() { return }
+    let idx = s.active
+    let text = s.tabs.items[idx].doc.text().to_owned()
+    let query = s.find_query.clone()
+    if query.len() == 0u64 {
+        s.find_status = "Find: type a query"
+        return
+    }
+    let from = s.tabs.items[idx].search_from
+    let hit = if backwards { find_backward(text, query, from) } else { find_forward(text, query, from) }
+    if hit is .Some(r) {
+        let start = r.0
+        let end = r.1
+        let _ = select_range(mut s, start, end)
+        s.tabs.items[idx].search_from = if backwards { start } else { end }
+        s.tabs.items[idx].match_start = start
+        s.tabs.items[idx].match_end = end
+        s.tabs.items[idx].has_match = true
+        s.find_status = "Match at byte ${start}"
+    } else {
+        s.find_status = "No matches"
+    }
+}
+
+priv fn do_replace_one(mut s: State) {
+    if s.tabs.is_empty() { return }
+    let idx = s.active
+    let text = s.tabs.items[idx].doc.text().to_owned()
+    let q = s.find_query.clone()
+    let r = s.replace_query.clone()
+    if q.len() == 0u64 { s.find_status = "Find: type a query"; return }
+    let from = if s.tabs.items[idx].has_match { s.tabs.items[idx].match_start } else { s.tabs.items[idx].search_from }
+    let result = replace_once_text(text, from, q, r)
+    if result is .Some(pair) {
+        let new_text = pair.0
+        let next = pair.1
+        let changed = new_text != text
+        replace_active_doc(mut s, move new_text)
+        s.tabs.items[idx].search_from = next
+        s.tabs.items[idx].has_match = false
+        s.find_status = if changed { "Replaced 1 match" } else { "No change" }
+    } else {
+        s.find_status = "No matches"
+    }
+}
+
+priv fn do_replace_all(mut s: State) {
+    if s.tabs.is_empty() { return }
+    let idx = s.active
+    let text = s.tabs.items[idx].doc.text().to_owned()
+    let q = s.find_query.clone()
+    let r = s.replace_query.clone()
+    if q.len() == 0u64 { s.find_status = "Find: type a query"; return }
+    let new_text = replace_all_text(text, q, r)
+    if new_text != text {
+        replace_active_doc(mut s, move new_text)
+        s.tabs.items[idx].has_match = false
+        s.find_status = "Replaced all matches"
+    } else {
+        s.find_status = "No matches"
+    }
+}
+
+priv fn close_active_tab(mut s: State) {
+    if s.tabs.is_empty() { return }
+    let idx = s.active
+    let _ = s.tabs.remove(idx) ?? { return }
+    if s.tabs.is_empty() {
+        add_tab(mut s, "", "")
+        return
+    }
+    if s.active >= s.tabs.len() { s.active = s.tabs.len() - 1u64 }
+    s.preview = false
+}
+
+priv fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.sys.Env, std.sys.Fs } {
+    match move msg {
+        .Edit(c) => {
+            if !s.tabs.is_empty() {
+                let idx = s.active
+                let _ = s.tabs.items[idx].doc.apply_change(c)
+            }
+        }
+        .SwitchTab(i) => {
+            if i < s.tabs.len() {
+                s.active = i
+                s.preview = false
+                s.find_status = ""
+            }
+        }
+        .NewTab => {
+            add_tab(mut s, "", "")
+            s.status = "New tab"
+        }
+        .CloseTab => close_active_tab(mut s)
+        .OpenDialog => {
+            s.dialog = DialogKind.Open
+            s.dialog_path = ""
+        }
+        .Save => save_active(mut s, false, "")
+        .SaveAsDialog => {
+            s.dialog = DialogKind.SaveAs
+            let current = if s.tabs.is_empty() { "" } else { s.tabs.items[s.active].path.clone() }
+            s.dialog_path = current
+        }
+        .DialogPath(path) => s.dialog_path = path
+        .DialogConfirm => {
+            let path = s.dialog_path.clone()
+            if s.dialog is DialogKind.Open {
+                open_path(mut s, path)
+            } else if s.dialog is DialogKind.SaveAs {
+                save_active(mut s, true, path)
+            }
+        }
+        .DialogCancel => {
+            s.dialog = DialogKind.None
+            s.dialog_path = ""
+        }
+        .ToggleTheme => {
+            s.dark = !s.dark
+            s.status = if s.dark { "Dark theme" } else { "Light theme" }
+        }
+        .TogglePreview => {
+            s.preview = !s.preview
+            s.status = if s.preview { "Markdown preview" } else { "Editor" }
+        }
+        .ToggleFind => {
+            s.find_open = !s.find_open
+            if !s.find_open { s.find_status = "" }
+        }
+        .FindQuery(q) => {
+            s.find_query = q
+            if !s.tabs.is_empty() {
+                s.tabs.items[s.active].search_from = 0u64
+                s.tabs.items[s.active].has_match = false
+            }
+        }
+        .ReplaceQuery(r) => s.replace_query = r
+        .FindNext => do_find(mut s, false)
+        .FindPrev => do_find(mut s, true)
+        .ReplaceOne => do_replace_one(mut s)
+        .ReplaceAll => do_replace_all(mut s)
+        .CloseFind => {
+            s.find_open = false
+            s.find_status = ""
+        }
+        .Quit => cmds.quit()
+        .ZoomIn => {
+            s.font_pt = std.f32.min(MAX_FONT_PT, s.font_pt + 1.0)
+            s.status = "Zoom ${s.font_pt}pt"
+        }
+        .ZoomOut => {
+            s.font_pt = std.f32.max(MIN_FONT_PT, s.font_pt - 1.0)
+            s.status = "Zoom ${s.font_pt}pt"
+        }
+        .ZoomReset => {
+            s.font_pt = 14.0
+            s.status = "Zoom 14pt"
+        }
+    }
+}
+
+priv fn tab_label(tab: Tab) -> str {
+    let name = base_name(tab.path)
+    let dirty = tab.doc.text() != tab.saved
+    if dirty { "● ${name}" } else { name }
+}
+
+priv fn draw(s: State, mut v: ui.View<Msg>) {
+    let t = if s.dark { ui.Theme.dark() } else { ui.Theme.light() }
+    let tok: ui.tokens.Theme = if s.dark { .Dark } else { .Light }
+    let root_st = v.style(ui.Style { bg: .Some(t.bg), color: .Some(t.text) })
+    let bar_st = v.style(ui.Style {
+        bg: .Some(t.surface)
+        border_w: 1.0
+        border: .Some(t.border)
+        pad: ui.Insets.xy(10.0, 7.0)
+    })
+    let muted_st = v.style(ui.Style { color: .Some(t.muted), font: ui.Font.sized(11.0, ui.FACE_REGULAR) })
+    let editor_st = v.style(ui.Style {
+        bg: .Some(t.bg)
+        color: .Some(t.text)
+        pad: ui.Insets.all(12.0)
+    })
+    let preview_st = v.style(ui.Style {
+        bg: .Some(t.bg)
+        color: .Some(t.text)
+        font: ui.Font.sized(13.0, ui.FACE_REGULAR)
+    })
+    let status_st = v.style(ui.Style {
+        bg: .Some(t.surface)
+        border_w: 1.0
+        border: .Some(t.border)
+        pad: ui.Insets.xy(12.0, 6.0)
+    })
+    let btn_style = ui.kit.ButtonStyle { kind: .Secondary, size: .Sm, radius: 7.0 }
+    let dialog_st = v.style(ui.Style {
+        bg: .Some(t.surface)
+        border_w: 1.0
+        border: .Some(t.border)
+        radius: 12.0
+        corners: .Squircle
+        pad: ui.Insets.all(20.0)
+    })
+    let overlay_st = v.style(ui.Style {
+        bg: .Some(ui.Color.with_alpha(t.bg, 0.86))
+        overlay: true
+        blocks_input: true
+        pad: ui.Insets.all(48.0)
+    })
+
+    let labels = Vec.with_capacity<str>(s.tabs.len())
+    for i in 0..s.tabs.len() {
+        if s.tabs.get_view(i) is .Some(tab) { labels.push(tab_label(tab)) }
+    }
+    let active_name = if s.tabs.is_empty() {
+        "Untitled"
+    } else if s.tabs.get_view(s.active) is .Some(tab) {
+        base_name(tab.path)
+    } else {
+        "Untitled"
+    }
+    let line_count = if s.tabs.is_empty() {
+        0u64
+    } else if s.tabs.get_view(s.active) is .Some(tab) {
+        count_lines(tab.doc.text())
+    } else {
+        0u64
+    }
+    let dirty = if s.tabs.is_empty() {
+        false
+    } else if s.tabs.get_view(s.active) is .Some(tab) {
+        tab.doc.text() != tab.saved
+    } else {
+        false
+    }
+    let theme_label = if s.dark { "Dark" } else { "Light" }
+    let mode_label = if s.preview { "Preview" } else { "Edit" }
+    let dialog_open = !(s.dialog is DialogKind.None)
+    let dialog_title = if s.dialog is DialogKind.Open { "Open file" } else { "Save file as" }
+    let dtitle_st = v.style(ui.Style { font: ui.Font.sized(15.0, ui.FACE_SEMIBOLD), color: .Some(t.text) })
+
+    v.stack("stage", ui.Box { w: .Fill, h: .Fill }) { mut st =>
+        st.col("root", ui.Box { w: .Fill, h: .Fill, style: root_st }) { mut v =>
+            v.key(ui.KeyIn.Char { ch: 's' }, ui.Mods { cmd: true }, .Save)
+            v.key(ui.KeyIn.Char { ch: 's' }, ui.Mods { cmd: true, shift: true }, .SaveAsDialog)
+            v.key(ui.KeyIn.Char { ch: 'o' }, ui.Mods { cmd: true }, .OpenDialog)
+            v.key(ui.KeyIn.Char { ch: 'n' }, ui.Mods { cmd: true }, .NewTab)
+            v.key(ui.KeyIn.Char { ch: 'w' }, ui.Mods { cmd: true }, .CloseTab)
+            v.key(ui.KeyIn.Char { ch: 'f' }, ui.Mods { cmd: true }, .ToggleFind)
+            v.key(ui.KeyIn.Char { ch: 'h' }, ui.Mods { cmd: true }, .ToggleFind)
+            v.key(ui.KeyIn.Char { ch: 'q' }, ui.Mods { cmd: true }, .Quit)
+            v.key(ui.KeyIn.Char { ch: 't' }, ui.Mods { cmd: true, shift: true }, .ToggleTheme)
+            v.key(ui.KeyIn.Char { ch: 'v' }, ui.Mods { cmd: true, shift: true }, .TogglePreview)
+            v.key(ui.KeyIn.Char { ch: '=' }, ui.Mods { cmd: true }, .ZoomIn)
+            v.key(ui.KeyIn.Char { ch: '+' }, ui.Mods { cmd: true }, .ZoomIn)
+            v.key(ui.KeyIn.Char { ch: '-' }, ui.Mods { cmd: true }, .ZoomOut)
+            v.key(ui.KeyIn.Char { ch: '0' }, ui.Mods { cmd: true }, .ZoomReset)
+            v.key(ui.KeyIn.Escape, ui.Mods {}, .DialogCancel)
+
+            v.row("topbar", ui.Box { h: .Hug, gap: 8.0, align: .Center, style: bar_st }) { mut v =>
+                v.text("brand", "blyte", v.style(ui.Style { font: ui.Font.sized(15.0, ui.FACE_SEMIBOLD), color: .Some(t.accent) }))
+                v.space()
+                ui.kit.button(mut v, "new", "New", btn_style, tok, .NewTab)
+                ui.kit.button(mut v, "open", "Open", btn_style, tok, .OpenDialog)
+                ui.kit.button(mut v, "save", "Save", btn_style, tok, .Save)
+                ui.kit.button(mut v, "find", "Find", btn_style, tok, .ToggleFind)
+                let preview_label = if s.preview { "Edit" } else { "Preview" }
+                ui.kit.button(mut v, "preview", preview_label, btn_style, tok, .TogglePreview)
+                ui.kit.button(mut v, "theme", theme_label, btn_style, tok, .ToggleTheme)
+            }
+
+            v.col("tabbar", ui.Box { w: .Fill, h: .Hug, style: bar_st }) { mut v =>
+                ui.kit.tabs(mut v, "tabs", labels, s.active, .Pill, tok, |i| .SwitchTab(i))
+            }
+
+            if s.find_open {
+                let field_spec = ui.FieldSpec { w: .Fixed { pt: 230.0 }, h: .Fixed { pt: 30.0 } }
+                let find_btn = ui.kit.ButtonStyle { kind: .Secondary, size: .Sm, radius: 7.0 }
+                v.row("findbar", ui.Box { h: .Hug, gap: 8.0, align: .Center, pad: ui.Insets.xy(10.0, 8.0), style: bar_st }) { mut v =>
+                    v.field("find_query", "Find", s.find_query, field_spec) { move q => .FindQuery(move q) }
+                    v.field("replace_query", "Replace", s.replace_query, field_spec) { move r => .ReplaceQuery(move r) }
+                    ui.kit.button(mut v, "find_prev", "Prev", find_btn, tok, .FindPrev)
+                    ui.kit.button(mut v, "find_next", "Next", find_btn, tok, .FindNext)
+                    ui.kit.button(mut v, "replace_one", "Replace", find_btn, tok, .ReplaceOne)
+                    ui.kit.button(mut v, "replace_all", "All", find_btn, tok, .ReplaceAll)
+                    ui.kit.button(mut v, "find_close", "Close", find_btn, tok, .CloseFind)
+                    if s.find_status.len() > 0u64 { v.text("find_status", s.find_status, muted_st) }
+                }
+            }
+
+            if s.preview {
+                let pv = if s.tabs.is_empty() {
+                    ""
+                } else if s.tabs.get_view(s.active) is .Some(tab) {
+                    preview_text(tab.doc.text())
+                } else {
+                    ""
+                }
+                v.scroll("preview_pane", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets.all(18.0), style: preview_st }) { mut v =>
+                    v.text_box("preview_text", pv, .Fill, .Hug, preview_st)
+                }
+            } else {
+                if s.tabs.get_view(s.active) is .Some(tab) {
+                    let spec = ui.EditorSpec {
+                        w: .Fill
+                        h: .Fill
+                        font: .Some(ui.Font.sized(s.font_pt, ui.FACE_MONO))
+                        style: editor_st
+                    }
+                    v.editor("editor", "Editor", tab.doc, tab.pane, spec) { move c => .Edit(move c) }
+                }
+            }
+
+            v.row("statusbar", ui.Box { h: .Hug, gap: 12.0, align: .Center, style: status_st }) { mut v =>
+                let mark = if dirty { "●" } else { "" }
+                v.text("tabname", "${mark} ${active_name}", muted_st)
+                v.text("lines", "${line_count} lines", muted_st)
+                v.text("mode", mode_label, muted_st)
+                v.text("zoom", "${s.font_pt}pt", muted_st)
+                v.space()
+                if s.status.len() > 0u64 { v.text("status", s.status, muted_st) }
+            }
+        }
+
+        if dialog_open {
+            st.col("modal_layer", ui.Box { w: .Fill, h: .Fill, justify: .Center, align: .Center, style: overlay_st }) { mut m =>
+                m.col("dialog", ui.Box { w: .Fixed { pt: 540.0 }, h: .Hug, gap: 12.0, style: dialog_st }) { mut d =>
+                    d.text("dialog_title", dialog_title, dtitle_st)
+                    let path_spec = ui.FieldSpec { w: .Fill, h: .Fixed { pt: 32.0 } }
+                    d.field("dialog_path", "Path", s.dialog_path, path_spec) { move value => .DialogPath(move value) }
+                    d.row("dialog_buttons", ui.Box { h: .Hug, gap: 8.0, justify: .End }) { mut b =>
+                        ui.kit.button(mut b, "dialog_cancel", "Cancel", btn_style, tok, .DialogCancel)
+                        ui.kit.button(mut b, "dialog_ok", "OK", ui.kit.ButtonStyle { kind: .Primary, size: .Sm, radius: 7.0 }, tok, .DialogConfirm)
+                    }
+                }
+            }
+        }
+    }
+}
+
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+    let args = std.os.args()
+    let state = fresh_state()
+    let want_open: Vec<str> = Vec.with_capacity<str>(4)
+    let start_preview = false
+    let i = 0u64
+    let bad = ""
+    while i < args.len() {
+        let a = args[i].clone()
+        if a == "--help" || a == "-h" {
+            std.sys.Stdio.write_out("blyte [options] [files...]\n\n  --dark       dark theme\n  --light      light theme\n  --preview    start with Markdown preview\n  -h, --help   show this help\n  -v, --version  print version\n")?;
+            return 0u8
+        } else if a == "--version" || a == "-v" {
+            std.sys.Stdio.write_out("blyte 0.1.0\n")?;
+            return 0u8
+        } else if a == "--dark" {
+            state.dark = true
+        } else if a == "--light" {
+            state.dark = false
+        } else if a == "--preview" {
+            start_preview = true
+        } else if a == "--headless-render" || a == "--frames" || a == "--headless-daemon" {
+            i += 1u64
+        } else if a.starts_with("-") {
+            bad = a
+        } else {
+            want_open.push(a)
+        }
+        i += 1u64
+    }
+    if bad.len() > 0u64 {
+        std.sys.Stdio.eprintln("blyte: unknown option: ${bad}")
+        return 2u8
+    }
+    if want_open.len() == 0u64 {
+        add_tab(mut state, "", "")
+    } else {
+        for path in want_open {
+            open_path(mut state, path)
+        }
+    }
+    if !want_open.is_empty() { state.preview = start_preview }
+    provide { ui.WindowHost, std.sys.Host } {
+        ui.app.run("blyte", WINDOW_W, WINDOW_H, move state, draw, on)
+    }
+}

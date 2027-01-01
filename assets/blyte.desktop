@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=blyte
+GenericName=Text & Markdown Editor
+Comment=Native Blood text and Markdown editor
+Exec=blyte %F
+Icon=blyte
+Terminal=false
+Categories=Utility;TextEditor;
+MimeType=text/plain;text/markdown;text/x-markdown;application/json;application/x-shellscript;text/x-python;text/x-csrc;text/x-chdr;text/x-c++src;text/rust;text/x-go;text/css;text/javascript;application/typescript;text/typescript;application/x-yaml;text/yaml;application/toml;text/xml;application/xml;text/x-log;text/csv;
+StartupNotify=false
+StartupWMClass=blyte
