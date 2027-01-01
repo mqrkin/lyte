@@ -1,24 +1,35 @@
 namespace blyte
 
-test "base name and suffix" {
+test "base name, suffix and markdown detection" {
     assert base_name("") == "Untitled"
     assert base_name("/tmp/notes.md") == "notes.md"
     assert base_name("plain") == "plain"
+    assert dir_name("/tmp/notes.md") == "/tmp"
+    assert dir_name("/a") == "/"
+    assert dir_name("x") == "."
     assert path_suffix("/tmp/notes.md") == "md"
     assert is_markdown_path("README.markdown")
+    assert is_markdown_path("")
+    assert !is_markdown_path("untitled")
     assert !is_markdown_path("main.blood")
 }
 
-test "line count and home expansion" {
+test "line and char count, theme preferences and zoom clamp" {
     assert count_lines("") == 1u64
     assert count_lines("a\nb\n") == 3u64
-    provide { std.sys.Env.Fixed(std.sys.EnvMap.empty()) } {
-        assert expand_home("rel/a") == "rel/a"
-    }
+    assert char_count("Привет") == 6u64
+    assert pref_str(ThemePref.System) == "system"
+    assert pref_str(ThemePref.Dark) == "dark"
+    assert pref_str(ThemePref.Light) == "light"
+    assert parse_pref(" DARK ") is ThemePref.Dark
+    assert parse_pref("weird") is ThemePref.System
+    assert clamp_pt(2.0) == 8.0
+    assert clamp_pt(50.0) == 24.0
+    assert clamp_pt(11.0) == 11.0
 }
 
-test "find forward backward and wrap" {
-    let text = "one two one three one"
+test "case-insensitive find forward backward and wrap" {
+    let text = "one two ONE three one"
     assert find_forward(text, "one", 0u64) == .Some((0u64, 3u64))
     assert find_forward(text, "one", 3u64) == .Some((8u64, 11u64))
     assert find_forward(text, "one", text.len()) == .Some((0u64, 3u64))
@@ -27,10 +38,12 @@ test "find forward backward and wrap" {
     assert find_backward(text, "one", 8u64) == .Some((0u64, 3u64))
     assert find_backward(text, "one", 9u64) == .Some((8u64, 11u64))
     assert find_backward(text, "one", 0u64) == .Some((18u64, 21u64))
+    assert count_matches(text, "one") == 3u64
+    assert match_ordinal(text, "ONE", 8u64) == 2u64
 }
 
-test "replace all and once" {
-    assert replace_all_text("a-b-a-b-a", "a", "X") == "X-b-X-b-X"
+test "replace all and once case-insensitively" {
+    assert replace_all_text("A-b-a-B-a", "a", "X") == "X-b-X-B-X"
     assert replace_all_text("abc", "", "x") == "abc"
     assert replace_all_text("abc", "z", "x") == "abc"
     let once = replace_once_text("a-b-a", 0u64, "a", "X")
@@ -41,67 +54,100 @@ test "replace all and once" {
     assert wrap == .Some(("X-b-a", 1u64))
 }
 
-test "markdown preview strips syntax" {
-    let src = "# Title\n\n- **bold** item\n> quote\n```\ncode * raw\n```\n"
+test "markdown preview strips syntax and keeps tasks and tables" {
+    let src = "# Title\n\n- **bold** item\n- [x] done\n> quote\n| A | B |\n| --- | --- |\n| 1 | 2 |\n```\ncode * raw\n```\n"
     let pv = preview_text(src)
     assert pv.contains("Title\n")
     assert pv.contains("• bold item\n")
+    assert pv.contains("✓ done\n")
     assert pv.contains("│ quote\n")
+    assert pv.contains("A  │  B\n")
+    assert pv.contains("1  │  2\n")
     assert pv.contains("code * raw\n")
     assert !pv.contains("#")
     assert !pv.contains("**")
+    assert !pv.contains("---")
 }
 
-test "state adds switches replaces and closes tabs" {
+test "tabs, preview slots and closing cascade" {
     let s = fresh_state()
-    add_tab(mut s, "hello", "/tmp/a.txt")
-    assert s.tabs.len() == 1u64
-    assert base_name(s.tabs.items[0].path) == "a.txt"
-    add_tab(mut s, "world", "")
+    add_tab(mut s, "alpha", "/tmp/a.md")
+    add_tab(mut s, "beta", "/tmp/b.txt")
     assert s.tabs.len() == 2u64 && s.active == 1u64
-    assert tab_label(s.tabs.items[0]) == "a.txt"
-    s.tabs.items[1].saved = "old"
-    assert tab_label(s.tabs.items[1]).starts_with("●")
-    let r = replace_all_text("a a a", "a", "bb")
-    replace_active_doc(mut s, r)
-    assert s.tabs.items[1].doc.text() == "bb bb bb"
-    assert tab_label(s.tabs.items[1]).starts_with("●")
-    close_active_tab(mut s)
-    assert s.tabs.len() == 1u64 && s.active == 0u64
-    close_active_tab(mut s)
-    assert s.tabs.len() == 1u64
+    assert tab_label(s.tabs.items[0]) == "a.md"
+    s.tabs.items[0].preview_open = true
+    // slot 0 = editor a, slot 1 = preview a, slot 2 = editor b
+    select_slot(mut s, 1u64)
+    assert s.active == 0u64 && s.preview_active
+    select_slot(mut s, 2u64)
+    assert s.active == 1u64 && !s.preview_active
+    toggle_preview(mut s)
+    assert s.tabs.items[1].preview_open && s.preview_active
+    toggle_preview(mut s)
+    assert !s.preview_active
+    let c1 = ui.Cmds.new<Msg>()
+    close_slot(mut s, 1u64, mut c1)
+    assert !s.tabs.items[0].preview_open && s.tabs.len() == 2u64
+    let c2 = ui.Cmds.new<Msg>()
+    close_slot(mut s, 0u64, mut c2)
+    assert s.tabs.len() == 1u64 && s.tabs.items[0].path == "/tmp/b.txt"
+    let c3 = ui.Cmds.new<Msg>()
+    close_slot(mut s, 0u64, mut c3)
+    assert s.tabs.is_empty()
 }
 
-test "headless draw shows editor chrome and find bar" {
+test "closing a dirty tab asks and discard closes it" {
+    provide { std.sys.Host } {
+        let s = fresh_state()
+        add_tab(mut s, "one", "/tmp/one.txt")
+        add_tab(mut s, "two", "/tmp/two.txt")
+        replace_active_doc(mut s, "changed")
+        assert tab_dirty(s.tabs.items[1])
+        let c1 = ui.Cmds.new<Msg>()
+        let _ = on(mut s, .CloseSlot(1u64), mut c1)
+        assert s.dialog is DialogKind.Unsaved
+        assert s.pending is Pending.CloseTab
+        assert s.dialog_message.contains("two.txt")
+        let c2 = ui.Cmds.new<Msg>()
+        let _ = on(mut s, .DialogDiscard, mut c2)
+        assert s.tabs.len() == 1u64 && s.active == 0u64
+        assert s.dialog is DialogKind.None
+    }
+}
+
+test "headless draw shows editor chrome and external banner" {
     let s = fresh_state()
     add_tab(mut s, "hello world", "/tmp/hello.md")
     s.find_open = true
     s.find_query = "hello"
-    s.preview = false
+    update_find_status(mut s)
+    s.tabs.items[0].external = true
     let scene = ui.Scene.open<Msg>(96, 980.0, 700.0)
     scene.prefer(.Instant)
     let shell = ui.Window.headless(.Dark)
     let _ = scene.step_with(s, mut shell, ui.OutlineText {}, draw)
     let root = ui.key("stage").child("root")
     assert scene.rect_of(root.child("topbar").child("brand")).is_some()
-    assert scene.rect_of(root.child("tabbar").child("tabs")).is_some()
-    assert scene.rect_of(root.child("findbar")).is_some()
+    assert scene.rect_of(root.child("tabbar").child("tabs_row")).is_some()
+    assert scene.rect_of(root.child("external_bar").child("reload")).is_some()
+    assert scene.rect_of(root.child("findbar").child("find_status")).is_some()
     assert scene.rect_of(root.child("statusbar").child("tabname")).is_some()
 }
 
-test "on handles theme zoom and dialog navigation" {
-    let s = fresh_state()
-    add_tab(mut s, "", "")
+test "on handles theme zoom navigation and dialogs" {
     provide { std.sys.Host } {
+        let s = fresh_state()
+        s.persist = false
+        add_tab(mut s, "", "")
         let c1 = ui.Cmds.new<Msg>()
         let _ = on(mut s, .ToggleTheme, mut c1)
-        assert !s.dark
+        assert !s.dark && s.theme_pref is ThemePref.Light
         let c2 = ui.Cmds.new<Msg>()
         let _ = on(mut s, .ZoomIn, mut c2)
-        assert s.font_pt == 15.0
+        assert s.font_pt == 12.0
         let c3 = ui.Cmds.new<Msg>()
         let _ = on(mut s, .ZoomReset, mut c3)
-        assert s.font_pt == 14.0
+        assert s.font_pt == 11.0
         let c4 = ui.Cmds.new<Msg>()
         let _ = on(mut s, .OpenDialog, mut c4)
         assert s.dialog is DialogKind.Open
@@ -109,8 +155,17 @@ test "on handles theme zoom and dialog navigation" {
         let _ = on(mut s, .DialogPath("/tmp/x"), mut c5)
         assert s.dialog_path == "/tmp/x"
         let c6 = ui.Cmds.new<Msg>()
-        let _ = on(mut s, .DialogCancel, mut c6)
+        let _ = on(mut s, .Escape, mut c6)
         assert s.dialog is DialogKind.None
+        let c7 = ui.Cmds.new<Msg>()
+        let _ = on(mut s, .OpenFind, mut c7)
+        assert s.find_open && !s.find_with_replace
+        let c8 = ui.Cmds.new<Msg>()
+        let _ = on(mut s, .OpenReplace, mut c8)
+        assert s.find_with_replace
+        let c9 = ui.Cmds.new<Msg>()
+        let _ = on(mut s, .Escape, mut c9)
+        assert !s.find_open
     }
 }
 
@@ -121,50 +176,246 @@ test "open edit save roundtrip via TempDir" {
         let path = dir.join("note.md")?
         std.sys.Fs.write_atomic(path, std.bytes.of_str("# Hello\nworld"))?
         let s = fresh_state()
+        add_tab(mut s, "", "")
         open_path(mut s, path)
         assert s.tabs.len() == 1u64
         assert s.tabs.items[0].doc.text() == "# Hello\nworld"
         assert is_markdown_path(s.tabs.items[0].path)
         replace_active_doc(mut s, preview_text(s.tabs.items[0].doc.text()))
-        save_active(mut s, false, "")
+        let saved = do_save(mut s, s.active, s.tabs.items[0].path.clone())
+        assert saved
         let on_disk = std.sys.Fs.read_text(path)?
         assert on_disk == s.tabs.items[0].doc.text()
         assert s.tabs.items[0].doc.text() == "Hello\nworld\n"
         assert tab_label(s.tabs.items[0]) == "note.md"
         let other = dir.join("copy.txt")?
-        save_active(mut s, true, other)
+        let c = ui.Cmds.new<Msg>()
+        let _ = on(mut s, .SaveAsDialog, mut c)
+        assert s.dialog is DialogKind.SaveAs
+        assert s.dialog_path == path
+        let c2 = ui.Cmds.new<Msg>()
+        let _ = on(mut s, .DialogPath(other.clone()), mut c2)
+        let c3 = ui.Cmds.new<Msg>()
+        let _ = on(mut s, .DialogConfirm, mut c3)
         assert s.tabs.items[0].path == other
         assert std.sys.Fs.read_text(other)? == on_disk
-        open_path(mut s, dir.join("missing.txt")?)
+        // Opening the same path again switches instead of duplicating.
+        open_path(mut s, other)
         assert s.tabs.len() == 1u64
-        assert s.status.starts_with("Open failed:")
+        // A missing file opens as an empty tab with that path.
+        let missing = dir.join("fresh.txt")?
+        open_path(mut s, missing)
+        assert s.tabs.len() == 2u64 && s.tabs.items[1].path == missing
+        assert s.tabs.items[1].doc.text() == ""
     }
 }
 
-test "find and replace commands update document" {
+test "external modification poll reload dismiss and re-detect" {
+    provide { std.sys.Host } {
+        let dir = std.test.TempDir.with_prefix("blyte-watch")?
+        defer dir.close_quiet()
+        let path = dir.join("watched.md")?
+        std.sys.Fs.write_atomic(path, std.bytes.of_str("v0\n"))?
+        let s = fresh_state()
+        open_path(mut s, path)
+        poll_files(mut s)
+        assert !s.tabs.items[0].external
+        std.sys.Fs.write_atomic(path, std.bytes.of_str("external v2\n"))?
+        poll_files(mut s)
+        assert s.tabs.items[0].external
+        reload_external(mut s)
+        assert s.tabs.items[0].doc.text() == "external v2\n"
+        assert s.tabs.items[0].saved == "external v2\n"
+        assert !s.tabs.items[0].external
+        std.sys.Fs.write_atomic(path, std.bytes.of_str("external v3\n"))?
+        poll_files(mut s)
+        assert s.tabs.items[0].external
+        dismiss_external(mut s)
+        assert !s.tabs.items[0].external
+        poll_files(mut s)
+        assert !s.tabs.items[0].external
+        std.sys.Fs.write_atomic(path, std.bytes.of_str("external v4\n"))?
+        poll_files(mut s)
+        assert s.tabs.items[0].external
+    }
+}
+
+test "find and replace commands update document and counter" {
     provide { std.sys.Host } {
         let s = fresh_state()
         add_tab(mut s, "alpha beta alpha alpha", "")
         s.find_open = true
         s.find_query = "alpha"
         s.replace_query = "omega"
+        update_find_status(mut s)
+        assert s.find_status == "3 found"
         let c1 = ui.Cmds.new<Msg>()
         let _ = on(mut s, .FindNext, mut c1)
-        assert s.find_status.starts_with("Match at byte 0")
+        assert s.find_status == "1 / 3"
+        let c1b = ui.Cmds.new<Msg>()
+        let _ = on(mut s, .FindNext, mut c1b)
+        assert s.find_status == "2 / 3"
         let c2 = ui.Cmds.new<Msg>()
         let _ = on(mut s, .ReplaceOne, mut c2)
-        assert s.tabs.items[0].doc.text() == "omega beta alpha alpha"
+        assert s.tabs.items[0].doc.text() == "alpha beta omega alpha"
+        let cq = ui.Cmds.new<Msg>()
+        let _ = on(mut s, .FindQuery("ALPHA"), mut cq)
         let c3 = ui.Cmds.new<Msg>()
         let _ = on(mut s, .ReplaceAll, mut c3)
         assert s.tabs.items[0].doc.text() == "omega beta omega omega"
-        assert s.find_status == "Replaced all matches"
-        let cq = ui.Cmds.new<Msg>()
-        let _ = on(mut s, .FindQuery("omega"), mut cq)
         let c4 = ui.Cmds.new<Msg>()
-        let _ = on(mut s, .FindPrev, mut c4)
-        assert s.find_status.starts_with("Match at byte")
+        let _ = on(mut s, .FindQuery("zzz"), mut c4)
+        assert s.find_status == "No results"
         let c5 = ui.Cmds.new<Msg>()
         let _ = on(mut s, .CloseFind, mut c5)
         assert !s.find_open
+    }
+}
+
+test "quit prompts for each dirty tab" {
+    provide { std.sys.Host } {
+        let s = fresh_state()
+        add_tab(mut s, "clean", "")
+        add_tab(mut s, "dirty", "")
+        replace_active_doc(mut s, "changed")
+        let c1 = ui.Cmds.new<Msg>()
+        let _ = on(mut s, .Quit, mut c1)
+        assert s.dialog is DialogKind.Unsaved && s.pending is Pending.Quit
+        assert s.active == 1u64
+        let c2 = ui.Cmds.new<Msg>()
+        let _ = on(mut s, .DialogDiscard, mut c2)
+        assert s.dialog is DialogKind.None
+        assert !tab_dirty(s.tabs.items[1])
+    }
+}
+
+test "structured preview parser builds native blocks" {
+    let src = "# Heading\n\npara **bold**\n\n- [x] done\n> quote\n```\ncode * raw\n```\n| A | B |\n| --- | --- |\n| 1 | 2 |\n"
+    let bs = preview_blocks(src)
+    assert bs.len() == 7u64
+    let heads = 0u64
+    let paras = 0u64
+    let items = 0u64
+    let quotes = 0u64
+    let codes = 0u64
+    let tables = 0u64
+    for b in bs {
+        match b {
+            PBlock.Heading { .. } => heads += 1u64
+            PBlock.Paragraph { .. } => paras += 1u64
+            PBlock.Item { .. } => items += 1u64
+            PBlock.Quote { .. } => quotes += 1u64
+            PBlock.Code { .. } => codes += 1u64
+            PBlock.TableRow { .. } => tables += 1u64
+            PBlock.Rule => ()
+        }
+    }
+    assert heads == 1u64 && paras == 1u64 && items == 1u64
+    assert quotes == 1u64 && codes == 1u64 && tables == 2u64
+}
+
+test "config roundtrip stores theme preference and font size" {
+    provide { std.sys.Host } {
+        let dir = std.test.TempDir.with_prefix("blyte-cfg")?
+        defer dir.close_quiet()
+        let path = dir.join("sub/blyte.conf")?
+        let s = fresh_state()
+        s.theme_pref = ThemePref.Dark
+        s.font_pt = 15.0
+        assert save_config_to(s, path)
+        let loaded = load_config_from(path)
+        assert loaded.pref is ThemePref.Dark
+        assert loaded.font_pt == 15.0
+        s.theme_pref = ThemePref.System
+        s.font_pt = 8.0
+        assert save_config_to(s, path)
+        let loaded2 = load_config_from(path)
+        assert loaded2.pref is ThemePref.System
+        assert loaded2.font_pt == 8.0
+    }
+}
+
+test "unsaved dialog renders and save-then-close persists the file" {
+    provide { std.sys.Host } {
+        let dir = std.test.TempDir.with_prefix("blyte-unsaved")?
+        defer dir.close_quiet()
+        let path = dir.join("notes.md")?
+        std.sys.Fs.write_atomic(path, std.bytes.of_str("old"))?
+        let s = fresh_state()
+        s.persist = false
+        open_path(mut s, path)
+        add_tab(mut s, "other", "")
+        select_slot(mut s, 0u64)
+        replace_active_doc(mut s, "new content")
+        let c1 = ui.Cmds.new<Msg>()
+        let _ = on(mut s, .CloseSlot(0u64), mut c1)
+        assert s.dialog is DialogKind.Unsaved
+        let scene = ui.Scene.open<Msg>(96, 980.0, 700.0)
+        scene.prefer(.Instant)
+        let shell = ui.Window.headless(.Dark)
+        let _ = scene.step_with(s, mut shell, ui.OutlineText {}, draw)
+        let root = ui.key("stage").child("modal_layer")
+        assert scene.rect_of(root.child("dialog").child("dialog_title")).is_some()
+        assert scene.rect_of(root.child("dialog").child("dialog_buttons").child("dialog_save")).is_some()
+        let c2 = ui.Cmds.new<Msg>()
+        let _ = on(mut s, .DialogConfirm, mut c2)
+        assert s.tabs.len() == 1u64
+        assert s.dialog is DialogKind.None
+        assert std.sys.Fs.read_text(path)? == "new content"
+    }
+}
+
+test "saving untitled proposes untitled.txt in a directory dialog" {
+    provide { std.sys.Host } {
+        let s = fresh_state()
+        add_tab(mut s, "draft", "")
+        let c1 = ui.Cmds.new<Msg>()
+        let _ = on(mut s, .Save, mut c1)
+        assert s.dialog is DialogKind.SaveAs
+        assert s.dialog_path.ends_with("/untitled.txt")
+        let c2 = ui.Cmds.new<Msg>()
+        let _ = on(mut s, .OpenDialog, mut c2)
+        assert s.dialog is DialogKind.Open
+        assert s.dialog_path.ends_with("/")
+    }
+}
+
+test "save as over existing file asks before overwriting" {
+    provide { std.sys.Host } {
+        let dir = std.test.TempDir.with_prefix("blyte-overwrite")?
+        defer dir.close_quiet()
+        let a = dir.join("a.md")?
+        let b = dir.join("b.md")?
+        std.sys.Fs.write_atomic(a, std.bytes.of_str("one"))?
+        std.sys.Fs.write_atomic(b, std.bytes.of_str("two"))?
+        let s = fresh_state()
+        s.persist = false
+        open_path(mut s, a)
+        replace_active_doc(mut s, "changed")
+        let c1 = ui.Cmds.new<Msg>()
+        let _ = on(mut s, .SaveAsDialog, mut c1)
+        let c2 = ui.Cmds.new<Msg>()
+        let _ = on(mut s, .DialogPath(b.clone()), mut c2)
+        let c3 = ui.Cmds.new<Msg>()
+        let _ = on(mut s, .DialogConfirm, mut c3)
+        assert s.dialog is DialogKind.Overwrite
+        assert std.sys.Fs.read_text(b)? == "two"
+        let c4 = ui.Cmds.new<Msg>()
+        let _ = on(mut s, .DialogCancel, mut c4)
+        assert s.dialog is DialogKind.None
+        assert s.tabs.items[0].path == a
+        assert std.sys.Fs.read_text(b)? == "two"
+        let c5 = ui.Cmds.new<Msg>()
+        let _ = on(mut s, .SaveAsDialog, mut c5)
+        let c6 = ui.Cmds.new<Msg>()
+        let _ = on(mut s, .DialogPath(b.clone()), mut c6)
+        let c7 = ui.Cmds.new<Msg>()
+        let _ = on(mut s, .DialogConfirm, mut c7)
+        assert s.dialog is DialogKind.Overwrite
+        let c8 = ui.Cmds.new<Msg>()
+        let _ = on(mut s, .DialogConfirm, mut c8)
+        assert s.dialog is DialogKind.None
+        assert s.tabs.items[0].path == b
+        assert std.sys.Fs.read_text(b)? == "changed"
     }
 }
