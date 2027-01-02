@@ -67,7 +67,7 @@ blood test
 blood lint
 ```
 
-26 tests cover paths/suffixes, CLI parsing, case-insensitive find and replace, the Markdown block parser, tabs and preview slots, external-change polling, unsaved/overwrite/error dialogs, real read/write via `TempDir`, theme/font config, `Ln/Col`, `Ctrl+B/I/K` wrappers (Latin and Cyrillic, undo, find-field focus), wheel scrolling, headless rendering, and message handlers.
+27 tests cover paths/suffixes, CLI parsing, case-insensitive find and replace, the Markdown block parser, tabs and preview slots, external-change polling, unsaved/overwrite/error dialogs, real read/write via `TempDir`, theme/font config, `Ln/Col`, `Ctrl+B/I/K` wrappers (Latin and Cyrillic, undo, find-field focus), wheel scrolling, headless rendering, and message handlers.
 
 ## `ui` package limitations (not faked)
 

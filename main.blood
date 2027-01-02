@@ -1459,8 +1459,20 @@ priv fn window_title(s: State) -> str {
     "${name}${mark} — lyte"
 }
 
+priv fn app_theme(dark: bool) -> ui.Theme {
+    if dark {
+        ui.Theme {
+            bg: ui.Color.from_rgb(0x000000u32, 1.0)
+            surface: ui.Color.from_rgb(0x0a0a0bu32, 1.0)
+            ..ui.Theme.dark()
+        }
+    } else {
+        ui.Theme.light()
+    }
+}
+
 priv fn draw(s: State, mut v: ui.View<Msg>) {
-    let t = if s.dark { ui.Theme.dark() } else { ui.Theme.light() }
+    let t = app_theme(s.dark)
     let tok: ui.tokens.Theme = if s.dark { .Dark } else { .Light }
     let root_st = v.style(ui.Style { bg: .Some(t.bg), color: .Some(t.text) })
     let bar_st = v.style(ui.Style {
