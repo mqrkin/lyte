@@ -419,3 +419,42 @@ test "save as over existing file asks before overwriting" {
         assert std.sys.Fs.read_text(b)? == "changed"
     }
 }
+
+test "cli parsing handles options, terminators and runtime flags" {
+    let plain = parse_cli(["a.md", "b.md"])
+    assert plain.action is CliAction.Run
+    assert plain.files.len() == 2u64 && plain.files.items[0] == "a.md" && plain.files.items[1] == "b.md"
+    assert !plain.dark && !plain.light && !plain.preview
+    let help = parse_cli(["-h", "ignored.md"])
+    assert help.action is CliAction.Help
+    let help2 = parse_cli(["--help"])
+    assert help2.action is CliAction.Help
+    let ver = parse_cli(["-v"])
+    assert ver.action is CliAction.Version
+    let ver2 = parse_cli(["--version"])
+    assert ver2.action is CliAction.Version
+    let both = parse_cli(["--dark", "--light"])
+    assert both.action is CliAction.Error && both.error.contains("--dark and --light")
+    let unknown = parse_cli(["--wat", "file.md"])
+    assert unknown.action is CliAction.Error && unknown.error.contains("--wat")
+    let no_shot = parse_cli(["--screenshot-edit"])
+    assert no_shot.action is CliAction.Error && no_shot.error.contains("--screenshot-edit")
+    let no_shot2 = parse_cli(["--screenshot-preview"])
+    assert no_shot2.action is CliAction.Error && no_shot2.error.contains("--screenshot-preview")
+    let no_frames = parse_cli(["--frames"])
+    assert no_frames.action is CliAction.Error && no_frames.error.contains("--frames")
+    let no_render = parse_cli(["--headless-render"])
+    assert no_render.action is CliAction.Error && no_render.error.contains("--headless-render")
+    let term = parse_cli(["--", "--dark", "file.md"])
+    assert term.action is CliAction.Run && !term.dark
+    assert term.files.len() == 2u64 && term.files.items[0] == "--dark" && term.files.items[1] == "file.md"
+    let daemon = parse_cli(["--headless-daemon", "file.md"])
+    assert daemon.action is CliAction.Run && daemon.headless_daemon
+    assert daemon.files.len() == 1u64 && daemon.files.items[0] == "file.md"
+    let flags = parse_cli(["--dark", "--preview", "--headless-render", "out.png", "--frames", "3", "doc.md"])
+    assert flags.action is CliAction.Run && flags.dark && flags.preview
+    assert flags.headless_render == "out.png" && flags.frames == "3"
+    assert flags.files.len() == 1u64 && flags.files.items[0] == "doc.md"
+    let shots = parse_cli(["--screenshot-edit", "e.png", "--screenshot-preview", "p.png"])
+    assert shots.shot_edit == "e.png" && shots.shot_preview == "p.png"
+}

@@ -1656,66 +1656,111 @@ priv fn run_screenshot(program: str, files: Vec<str>, dark: bool, preview: bool,
     out.stdout.contains("saved PNG") && out.stdout.contains(out_path) && out.stdout.contains("(ok)")
 }
 
-pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Process } fails { std.sys.IoError } {
-    let args = std.os.args()
-    let state = fresh_state()
-    let cfg = load_config()
-    state.theme_pref = cfg.pref
-    state.font_pt = clamp_pt(cfg.font_pt)
-    let want_open: Vec<str> = Vec.with_capacity<str>(4)
+@derive(Eq, Show, Copy)
+enum CliAction { Run, Help, Version, Error }
+
+struct CliParse {
+    action: CliAction = CliAction.Run
+    error: str = ""
+    files: Vec<str>
+    dark: bool = false
+    light: bool = false
+    preview: bool = false
+    shot_edit: str = ""
+    shot_preview: str = ""
+    headless_render: str = ""
+    frames: str = ""
+    headless_daemon: bool = false
+}
+
+/// Parses CLI arguments (without argv[0]). Runtime flags consume their value; --headless-daemon is boolean.
+priv fn parse_cli(args: [str]) -> CliParse {
+    let out = CliParse { files: Vec.with_capacity<str>(4) }
     let end_opts = false
-    let cli_dark = false
-    let cli_light = false
-    let start_preview = false
-    let shot_edit = ""
-    let shot_preview = ""
     let bad = ""
-    let missing_arg = ""
+    let missing = ""
     let i = 0u64
     while i < args.len() {
         let a = args[i].clone()
         if end_opts || !a.starts_with("-") || a == "-" {
-            want_open.push(a)
+            out.files.push(a)
         } else if a == "--" {
             end_opts = true
         } else if a == "--help" || a == "-h" {
-            std.sys.Stdio.write_out("blyte [options] [files...]\n\n  -h, --help             show this help\n  -v, --version          print version\n  --dark                 force dark theme for this session\n  --light                force light theme for this session\n  --preview              open initial file in Markdown preview\n  --screenshot-edit P    render editor screenshot to P and exit\n  --screenshot-preview P render preview screenshot to P and exit\n  --                     end of options\n\nRuntime flags: --headless-render P --frames N\n")?;
-            return 0u8
+            out.action = CliAction.Help
+            return out
         } else if a == "--version" || a == "-v" {
-            std.sys.Stdio.write_out("blyte 0.1.0\n")?;
-            return 0u8
+            out.action = CliAction.Version
+            return out
         } else if a == "--dark" {
-            cli_dark = true
+            out.dark = true
         } else if a == "--light" {
-            cli_light = true
+            out.light = true
         } else if a == "--preview" {
-            start_preview = true
+            out.preview = true
         } else if a == "--screenshot-edit" || a == "--screenshot-preview" {
             if i + 1u64 >= args.len() {
-                missing_arg = a
+                if missing.len() == 0u64 { missing = a }
             } else {
                 i += 1u64
-                if a == "--screenshot-edit" { shot_edit = args[i].clone() } else { shot_preview = args[i].clone() }
+                if a == "--screenshot-edit" { out.shot_edit = args[i].clone() } else { out.shot_preview = args[i].clone() }
             }
-        } else if a == "--headless-render" || a == "--frames" || a == "--headless-daemon" {
-            i += 1u64
+        } else if a == "--headless-render" || a == "--frames" {
+            if i + 1u64 >= args.len() {
+                if missing.len() == 0u64 { missing = a }
+            } else {
+                i += 1u64
+                if a == "--headless-render" { out.headless_render = args[i].clone() } else { out.frames = args[i].clone() }
+            }
+        } else if a == "--headless-daemon" {
+            out.headless_daemon = true
         } else {
-            bad = a
+            if bad.len() == 0u64 { bad = a }
         }
         i += 1u64
     }
-    if missing_arg.len() > 0u64 {
-        std.sys.Stdio.eprintln("blyte: ${missing_arg} requires a path")
-        return 2u8
+    if missing.len() > 0u64 {
+        out.action = CliAction.Error
+        out.error = "blyte: ${missing} requires a value"
+        return out
     }
     if bad.len() > 0u64 {
-        std.sys.Stdio.eprintln("blyte: unknown option: ${bad}")
+        out.action = CliAction.Error
+        out.error = "blyte: unknown option: ${bad}"
+        return out
+    }
+    if out.dark && out.light {
+        out.action = CliAction.Error
+        out.error = "blyte: --dark and --light cannot be combined"
+    }
+    out
+}
+
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Process } fails { std.sys.IoError } {
+    let args = std.os.args()
+    let cli = parse_cli(args)
+    let state = fresh_state()
+    let cfg = load_config()
+    state.theme_pref = cfg.pref
+    state.font_pt = clamp_pt(cfg.font_pt)
+    if cli.action is CliAction.Error {
+        std.sys.Stdio.eprintln(cli.error)
         return 2u8
     }
-    if cli_dark && cli_light {
-        std.sys.Stdio.eprintln("blyte: --dark and --light cannot be combined")
-        return 2u8
+    if cli.action is CliAction.Help {
+        std.sys.Stdio.write_out("blyte [options] [files...]\n\n  -h, --help             show this help\n  -v, --version          print version\n  --dark                 force dark theme for this session\n  --light                force light theme for this session\n  --preview              open initial file in Markdown preview\n  --screenshot-edit P    render editor screenshot to P and exit\n  --screenshot-preview P render preview screenshot to P and exit\n  --                     end of options\n\nRuntime flags: --headless-render P --frames N\n")?;
+        return 0u8
     }
+    if cli.action is CliAction.Version {
+        std.sys.Stdio.write_out("blyte 0.1.0\n")?;
+        return 0u8
+    }
+    let want_open = cli.files
+    let cli_dark = cli.dark
+    let cli_light = cli.light
+    let start_preview = cli.preview
+    let shot_edit = cli.shot_edit
+    let shot_preview = cli.shot_preview
     if cli_dark {
         state.dark = true
         state.cli_override = true

@@ -15,10 +15,10 @@
 
 ## Phase 1: локальный blyte (без публикации)
 
-1. Проверить чистую базу.
+1. [x] Проверить чистую базу.
    Verify: `export PATH="$HOME/.blood/bin:$PATH"; set -o pipefail; test -z "$(git status --porcelain)" && blood check && blood test 2>&1 | tail -5 && blood lint`. Done: дерево чистое, 18/18, 0 lint.
 
-2. Вынести разбор CLI из `main()` в чистую `parse_cli(args: [str]) -> CliParse` в `main.blood` (вход без argv[0]); контракт: `--headless-daemon` не потребляет следующий токен, `--headless-render`/`--frames` потребляют по одному. Покрыть в `main_tests.blood`: `--`, `--help/-h`, `--version/-v`, `--dark --light`, неизвестный флаг, отсутствие аргумента у `--screenshot-*`/`--frames`, файлы после `--`, файл сразу после `--headless-daemon`, runtime-флаги `--headless-render <path>`/`--frames <N>`.
+2. [x] Вынести разбор CLI из `main()` в чистую `parse_cli(args: [str]) -> CliParse` в `main.blood` (вход без argv[0]); контракт: `--headless-daemon` не потребляет следующий токен, `--headless-render`/`--frames` потребляют по одному. Покрыть в `main_tests.blood`: `--`, `--help/-h`, `--version/-v`, `--dark --light`, неизвестный флаг, отсутствие аргумента у `--screenshot-*`/`--frames`, файлы после `--`, файл сразу после `--headless-daemon`, runtime-флаги `--headless-render <path>`/`--frames <N>`.
    Verify: `export PATH="$HOME/.blood/bin:$PATH"; set -o pipefail; blood check && blood test 2>&1 | tail -8 && blood lint && git add main.blood main_tests.blood && git commit -m "refactor: extract and test CLI parsing"`. Done: ветки parse_cli покрыты, `--headless-daemon file.md` сохраняет `file.md`, коммит есть.
 
 3. Добавить `scripts/install.sh` (без аргумента собирает `blood build blyte.main -o blyte`; с аргументом берёт готовый бинарь и не вызывает `blood`; ставит в `HOME`, desktop, иконка, `mkdir -p`) и `CHANGELOG.md` с `0.1.0`; сослаться на скрипт в `README.md`.
