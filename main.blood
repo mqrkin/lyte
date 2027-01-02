@@ -58,6 +58,9 @@ enum Msg {
     WrapBold
     WrapItalic
     WrapCode
+    Wheel(f32)
+    WheelEnd(u64)
+    EditorFocus(bool)
     Escape
 }
 
@@ -73,6 +76,7 @@ struct Tab {
     match_start: u64 = 0u64
     match_end: u64 = 0u64
     has_match: bool = false
+    view_scroll: f32 = 0.0
 }
 
 struct State {
@@ -96,6 +100,10 @@ struct State {
     status: str = ""
     doc_seq: u64 = 0u64
     persist: bool = true
+    editor_focused: bool = false
+    wheel_active: bool = false
+    wheel_return_focus: bool = false
+    wheel_seq: u64 = 0u64
 }
 
 priv fn base_name(path: str) -> str {
@@ -1123,6 +1131,104 @@ priv fn editor_id() -> ui.Id { ui.key("stage").child("root").child("editor") }
 priv fn dialog_field_id() -> ui.Id { ui.key("stage").child("modal_layer").child("dialog").child("dialog_path") }
 priv fn find_field_id() -> ui.Id { ui.key("stage").child("root").child("findbar").child("find_query") }
 
+priv const EDITOR_CONTENT_W: f32 = WINDOW_W - 24.0
+
+/// Estimated visual line index of `caret` and total visual lines for monospace editor text.
+priv fn visual_lines(text: str, caret: u64, font_pt: f32) -> (u64, u64) {
+    let cw = std.f32.max(1.0, font_pt * 0.60)
+    let cpl = if EDITOR_CONTENT_W > cw { (EDITOR_CONTENT_W / cw).to_u64() } else { 1u64 }
+    if cpl == 0u64 { return (0u64, 1u64) }
+    let n = text.len()
+    let pos = if caret > n { n } else { caret }
+    let total = 0u64
+    let at_line = 0u64
+    let line_start = 0u64
+    let line_end = 0u64
+    let scan = 0u64
+    while scan <= n {
+        let is_end = scan == n || text.byte(scan) == 10u8
+        if is_end {
+            let chars = std.text.char_count(text[line_start..line_end])
+            let wrapped = if chars == 0u64 { 1u64 } else { (chars + cpl - 1u64) / cpl }
+            if pos >= line_start && pos <= line_end {
+                at_line = total + std.num.min<u64>(wrapped - 1u64, chars_before(text, line_start, pos) / cpl)
+            }
+            total += wrapped
+            if scan == n { break }
+            line_start = scan + 1u64
+            line_end = line_start
+        } else {
+            line_end = scan + 1u64
+        }
+        scan += 1u64
+    }
+    (at_line, if total == 0u64 { 1u64 } else { total })
+}
+
+priv fn chars_before(text: str, start: u64, at: u64) -> u64 {
+    if at <= start { return 0u64 }
+    std.text.char_count(text[start..at])
+}
+
+priv fn editor_view_h(s: State) -> f32 {
+    if s.find_open { 520.0 } else { 585.0 }
+}
+
+/// Keeps tracked view scroll and pane scroll near the caret after edits/selection moves.
+priv fn sync_view_scroll(mut s: State) {
+    if s.tabs.is_empty() || s.preview_active { return }
+    let idx = s.active
+    let pane = s.tabs.items[idx].pane
+    let .Some(sess) = s.tabs.items[idx].doc.session(pane) else { return }
+    let text = s.tabs.items[idx].doc.text().to_owned()
+    let (caret_line, total_lines) = visual_lines(text, sess.selection.caret, s.font_pt)
+    let line_h = s.font_pt * 1.32
+    let view_h = editor_view_h(s)
+    let caret_y = caret_line.to_f32() * line_h
+    let max_scroll = std.f32.max(0.0, total_lines.to_f32() * line_h - view_h)
+    let cur = std.f32.max(0.0, std.f32.min(max_scroll, s.tabs.items[idx].view_scroll))
+    let next = if caret_y < cur {
+        caret_y
+    } else if caret_y + line_h > cur + view_h {
+        caret_y + line_h - view_h
+    } else {
+        cur
+    }
+    let y = std.f32.max(0.0, std.f32.min(max_scroll, next))
+    s.tabs.items[idx].view_scroll = y
+    let rev = s.tabs.items[idx].doc.rev()
+    let sel = sess.selection
+    let _ = s.tabs.items[idx].doc.position(pane, rev, sel, y)
+}
+
+priv fn scroll_editor_wheel(mut s: State, dy: f32, mut cmds: ui.Cmds<Msg>) {
+    if s.tabs.is_empty() || s.preview_active { return }
+    if !std.f32.is_finite(dy) || dy == 0.0 { return }
+    let idx = s.active
+    let pane = s.tabs.items[idx].pane
+    let .Some(sess) = s.tabs.items[idx].doc.session(pane) else { return }
+    let text = s.tabs.items[idx].doc.text().to_owned()
+    let (caret_line, total_lines) = visual_lines(text, sess.selection.caret, s.font_pt)
+    let line_h = s.font_pt * 1.32
+    let view_h = editor_view_h(s)
+    let max_scroll = std.f32.max(0.0, total_lines.to_f32() * line_h - view_h)
+    let base = s.tabs.items[idx].view_scroll
+    let target = std.f32.max(0.0, std.f32.min(max_scroll, base + dy))
+    s.tabs.items[idx].view_scroll = target
+    let rev = s.tabs.items[idx].doc.rev()
+    let _ = s.tabs.items[idx].doc.position(pane, rev, sess.selection, target)
+    if !s.wheel_active {
+        s.wheel_active = true
+        s.wheel_return_focus = s.editor_focused
+        if s.editor_focused {
+            s.editor_focused = false
+            cmds.focus(ui.Id.none())
+        }
+    }
+    s.wheel_seq += 1u64
+    cmds.after(std.time.millis(80), .WheelEnd(s.wheel_seq))
+}
+
 /// Wraps the current selection (or caret) with inline markers in one undo step.
 priv fn wrap_selection(mut s: State, left: str, right: str) {
     if s.tabs.is_empty() || s.preview_active { return }
@@ -1171,6 +1277,7 @@ priv fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.sys.
                 let _ = s.tabs.items[idx].doc.apply_change(c)
                 s.tabs.items[idx].has_match = false
                 s.status = ""
+                sync_view_scroll(mut s)
                 update_find_status(mut s)
             }
         }
@@ -1274,6 +1381,21 @@ priv fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.sys.
         .WrapBold => wrap_selection(mut s, "**", "**")
         .WrapItalic => wrap_selection(mut s, "*", "*")
         .WrapCode => wrap_selection(mut s, "`", "`")
+        .Wheel(dy) => scroll_editor_wheel(mut s, dy, mut cmds)
+        .WheelEnd(seq) => {
+            if s.wheel_active && seq == s.wheel_seq {
+                s.wheel_active = false
+                if s.wheel_return_focus && !s.preview_active && !s.tabs.is_empty()
+                    && s.dialog is DialogKind.None && !s.find_open {
+                    s.wheel_return_focus = false
+                    s.editor_focused = true
+                    cmds.focus(editor_id())
+                } else {
+                    s.wheel_return_focus = false
+                }
+            }
+        }
+        .EditorFocus(focused) => s.editor_focused = focused
         .Escape => {
             if !(s.dialog is DialogKind.None) {
                 s.dialog = DialogKind.None
@@ -1657,6 +1779,15 @@ priv fn draw(s: State, mut v: ui.View<Msg>) {
                         style: editor_st
                     }
                     v.editor("editor", "Start typing…", tab.doc, tab.pane, spec) { move c => .Edit(move c) }
+                    let wheel_mask = ui.InputMask.of(.Wheel)
+                        .union(ui.InputMask.of(.Focus))
+                        .union(ui.InputMask.of(.Blur))
+                    v.on_input_masked(wheel_mask, |move ev| match ev.kind {
+                        .Wheel { dy, .. } => ui.Reply.Send(.Wheel(dy))
+                        .Focus => ui.Reply.Send(.EditorFocus(true))
+                        .Blur => ui.Reply.Send(.EditorFocus(false))
+                        _ => ui.Reply.Pass
+                    })
                     v.on_key(ui.KeyIn.Char { ch: 'b' }, ui.Mods { cmd: true }, .WrapBold)
                     v.on_key(ui.KeyIn.Char { ch: 'и' }, ui.Mods { cmd: true }, .WrapBold)
                     v.on_key(ui.KeyIn.Char { ch: 'i' }, ui.Mods { cmd: true }, .WrapItalic)

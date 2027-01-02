@@ -697,3 +697,39 @@ test "wrap shortcuts are no-op while find query is focused" {
         assert s.tabs.items[idx].doc.undo_len() == 0u64
     }
 }
+
+test "mouse wheel scrolls editor view and keeps caret and selection" {
+    provide { std.sys.Host } {
+        let text = ""
+        for i in 0..100 { text.push("line ${i}\n") }
+        let s = fresh_state()
+        s.persist = false
+        add_tab(mut s, move text, "/tmp/long.md")
+        let idx = s.active
+        let pane = s.tabs.items[idx].pane
+        assert s.tabs.items[idx].doc.position(pane, 0u64, ui.doc.Selection { anchor: 20u64, caret: 20u64 }, 0.0)
+        let scene = ui.Scene.open<Msg>(96, 980.0, 700.0)
+        scene.prefer(.Instant)
+        let shell = ui.Window.headless(.Dark)
+        let _ = scene.step_with(s, mut shell, ui.OutlineText {}, draw)
+        scene.input_with(mut s, .Focus { id: editor_id() }, draw, test_on)
+        assert s.editor_focused
+        scene.input_with(mut s, .Wheel { x: 100.0, y: 200.0, dy: 120.0, notch: true }, draw, test_on)
+        let .Some(sess) = s.tabs.items[idx].doc.session(pane) else { assert false; return }
+        assert sess.scroll_y > 0.0
+        assert sess.selection == ui.doc.Selection { anchor: 20u64, caret: 20u64 }
+        assert s.tabs.items[idx].doc.text().starts_with("line 0\n")
+        assert s.wheel_active && !s.editor_focused
+        let c = ui.Cmds.new<Msg>()
+        let _ = on(mut s, .WheelEnd(s.wheel_seq), mut c)
+        assert !s.wheel_active && s.editor_focused
+        scene.input_with(mut s, .Wheel { x: 100.0, y: 200.0, dy: -10000.0, notch: true }, draw, test_on)
+        let .Some(sess2) = s.tabs.items[idx].doc.session(pane) else { assert false; return }
+        assert sess2.scroll_y == 0.0
+        assert sess2.selection == ui.doc.Selection { anchor: 20u64, caret: 20u64 }
+        s.preview_active = true
+        scene.input_with(mut s, .Wheel { x: 100.0, y: 200.0, dy: 200.0, notch: true }, draw, test_on)
+        let .Some(sess3) = s.tabs.items[idx].doc.session(pane) else { assert false; return }
+        assert sess3.scroll_y == 0.0
+    }
+}
