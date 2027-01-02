@@ -1803,7 +1803,7 @@ priv fn draw(s: State, mut v: ui.View<Msg>) {
                         font: .Some(ui.Font.sized(s.font_pt, ui.FACE_MONO))
                         style: editor_st
                     }
-                    v.editor("editor", "Start typing…", tab.doc, tab.pane, spec) { move c => .Edit(move c) }
+                    v.editor("editor", "", tab.doc, tab.pane, spec) { move c => .Edit(move c) }
                     let wheel_mask = ui.InputMask.of(.Wheel)
                         .union(ui.InputMask.of(.Focus))
                         .union(ui.InputMask.of(.Blur))
