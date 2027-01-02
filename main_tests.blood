@@ -722,14 +722,21 @@ test "mouse wheel scrolls editor view and keeps caret and selection" {
         assert s.wheel_active && !s.editor_focused
         let c = ui.Cmds.new<Msg>()
         let _ = on(mut s, .WheelEnd(s.wheel_seq), mut c)
-        assert !s.wheel_active && s.editor_focused
+        assert !s.wheel_active && !s.editor_focused
         scene.input_with(mut s, .Wheel { x: 100.0, y: 200.0, dy: -10000.0, notch: true }, draw, test_on)
         let .Some(sess2) = s.tabs.items[idx].doc.session(pane) else { assert false; return }
         assert sess2.scroll_y == 0.0
         assert sess2.selection == ui.doc.Selection { anchor: 20u64, caret: 20u64 }
+        s.editor_view_h = 500.0
+        s.editor_content_h = 700.0
+        s.editor_cache_pt = s.font_pt
+        s.editor_cache_w = s.editor_view_w
+        scene.input_with(mut s, .Wheel { x: 100.0, y: 200.0, dy: 10000.0, notch: true }, draw, test_on)
+        let .Some(sess4) = s.tabs.items[idx].doc.session(pane) else { assert false; return }
+        assert sess4.scroll_y == 200.0
         s.preview_active = true
         scene.input_with(mut s, .Wheel { x: 100.0, y: 200.0, dy: 200.0, notch: true }, draw, test_on)
         let .Some(sess3) = s.tabs.items[idx].doc.session(pane) else { assert false; return }
-        assert sess3.scroll_y == 0.0
+        assert sess3.scroll_y == 200.0
     }
 }

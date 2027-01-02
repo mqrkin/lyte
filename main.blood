@@ -104,6 +104,14 @@ struct State {
     wheel_active: bool = false
     wheel_return_focus: bool = false
     wheel_seq: u64 = 0u64
+    editor_view_w: f32 = EDITOR_CONTENT_W
+    editor_view_h: f32 = 585.0
+    editor_line_h: f32 = 15.0
+    editor_content_h: f32 = 0.0
+    editor_cache_key: u64 = 0u64
+    editor_cache_rev: u64 = 0u64
+    editor_cache_pt: f32 = 0.0
+    editor_cache_w: f32 = 0.0
 }
 
 priv fn base_name(path: str) -> str {
@@ -1170,8 +1178,13 @@ priv fn chars_before(text: str, start: u64, at: u64) -> u64 {
     std.text.char_count(text[start..at])
 }
 
-priv fn editor_view_h(s: State) -> f32 {
-    if s.find_open { 520.0 } else { 585.0 }
+priv fn editor_max_scroll(s: State, text: str, total_lines: u64) -> f32 {
+    let view_h = s.editor_view_h
+    if s.editor_content_h > 0.0 && s.editor_cache_pt == s.font_pt && s.editor_cache_w == s.editor_view_w {
+        return std.f32.max(0.0, s.editor_content_h - view_h)
+    }
+    let line_h = s.editor_line_h
+    std.f32.max(0.0, total_lines.to_f32() * line_h - view_h)
 }
 
 /// Keeps tracked view scroll and pane scroll near the caret after edits/selection moves.
@@ -1182,10 +1195,10 @@ priv fn sync_view_scroll(mut s: State) {
     let .Some(sess) = s.tabs.items[idx].doc.session(pane) else { return }
     let text = s.tabs.items[idx].doc.text().to_owned()
     let (caret_line, total_lines) = visual_lines(text, sess.selection.caret, s.font_pt)
-    let line_h = s.font_pt * 1.32
-    let view_h = editor_view_h(s)
+    let line_h = s.editor_line_h
+    let view_h = s.editor_view_h
     let caret_y = caret_line.to_f32() * line_h
-    let max_scroll = std.f32.max(0.0, total_lines.to_f32() * line_h - view_h)
+    let max_scroll = editor_max_scroll(s, text, total_lines)
     let cur = std.f32.max(0.0, std.f32.min(max_scroll, s.tabs.items[idx].view_scroll))
     let next = if caret_y < cur {
         caret_y
@@ -1208,10 +1221,8 @@ priv fn scroll_editor_wheel(mut s: State, dy: f32, mut cmds: ui.Cmds<Msg>) {
     let pane = s.tabs.items[idx].pane
     let .Some(sess) = s.tabs.items[idx].doc.session(pane) else { return }
     let text = s.tabs.items[idx].doc.text().to_owned()
-    let (caret_line, total_lines) = visual_lines(text, sess.selection.caret, s.font_pt)
-    let line_h = s.font_pt * 1.32
-    let view_h = editor_view_h(s)
-    let max_scroll = std.f32.max(0.0, total_lines.to_f32() * line_h - view_h)
+    let (_caret_line, total_lines) = visual_lines(text, sess.selection.caret, s.font_pt)
+    let max_scroll = editor_max_scroll(s, text, total_lines)
     let base = s.tabs.items[idx].view_scroll
     let target = std.f32.max(0.0, std.f32.min(max_scroll, base + dy))
     s.tabs.items[idx].view_scroll = target
@@ -1385,7 +1396,22 @@ priv fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.sys.
         .WheelEnd(seq) => {
             if s.wheel_active && seq == s.wheel_seq {
                 s.wheel_active = false
-                if s.wheel_return_focus && !s.preview_active && !s.tabs.is_empty()
+                let caret_visible = if s.tabs.is_empty() || s.preview_active {
+                    false
+                } else {
+                    let idx = s.active
+                    let pane = s.tabs.items[idx].pane
+                    if s.tabs.items[idx].doc.session(pane) is .Some(sess) {
+                        let text = s.tabs.items[idx].doc.text().to_owned()
+                        let (caret_line, _) = visual_lines(text, sess.selection.caret, s.font_pt)
+                        let y = caret_line.to_f32() * s.editor_line_h
+                        y >= s.tabs.items[idx].view_scroll + 0.5
+                            && y + s.editor_line_h <= s.tabs.items[idx].view_scroll + s.editor_view_h - 0.5
+                    } else {
+                        false
+                    }
+                }
+                if s.wheel_return_focus && caret_visible && !s.preview_active && !s.tabs.is_empty()
                     && s.dialog is DialogKind.None && !s.find_open {
                     s.wheel_return_focus = false
                     s.editor_focused = true
@@ -1949,6 +1975,49 @@ priv fn parse_cli(args: [str]) -> CliParse {
     out
 }
 
+/// Reads the live editor viewport and wrapped content height from the host for accurate wheel limits.
+priv fn sync_editor_metrics(mut s: State, mut runner: ui.app.Runner<ui.app.Main, Msg>) needs { ui.WindowHost } {
+    if s.tabs.is_empty() || s.preview_active { return }
+    let idx = s.active
+    let key = s.tabs.items[idx].doc.owner.key
+    let rev = s.tabs.items[idx].doc.rev()
+    let leased = runner.take_slot(0u64)
+    if move leased is .Some(lw) {
+        defer runner.restore_slot(0u64, move lw)
+        if ui.Scene.rect_of(lw.session.scene, editor_id()) is .Some(r) {
+            let iw = r.w - 24.0
+            let ih = r.h - 24.0
+            if iw > 0.0 && ih > 0.0 {
+                s.editor_view_w = iw
+                s.editor_view_h = ih
+            }
+        }
+        if lw.sh.font_metrics(s.font_pt, ui.FACE_MONO) is .Some(m) {
+            let lh = m.line_h()
+            if lh > 0.0 { s.editor_line_h = lh }
+        }
+        let w = s.editor_view_w
+        if s.editor_cache_key != key || s.editor_cache_rev != rev
+            || s.editor_cache_pt != s.font_pt || s.editor_cache_w != w {
+            let text = s.tabs.items[idx].doc.text().to_owned()
+            let n = text.len()
+            if n <= std.u32.MAX.to_u64() {
+                let bytes = std.bytes.of_str(text)
+                let font = ui.Font.sized(s.font_pt, ui.FACE_MONO)
+                let ht = lw.sh.host_text()
+                let m = ht.wrap(font, bytes, 0u32, n.to_u32(), w)
+                if m.h > 0.0 && std.f32.is_finite(m.h) {
+                    s.editor_content_h = m.h
+                }
+            }
+            s.editor_cache_key = key
+            s.editor_cache_rev = rev
+            s.editor_cache_pt = s.font_pt
+            s.editor_cache_w = w
+        }
+    }
+}
+
 pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Process } fails { std.sys.IoError } {
     let args = std.os.args()
     let cli = parse_cli(args)
@@ -2021,6 +2090,7 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Proc
         defer runner.close()
         while !runner.should_exit() {
             let alive = runner.next(mut state, app_shell, app_draw, on)
+            sync_editor_metrics(mut state, mut runner)
             if !alive { break }
         }
     }
