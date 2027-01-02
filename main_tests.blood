@@ -458,3 +458,65 @@ test "cli parsing handles options, terminators and runtime flags" {
     let shots = parse_cli(["--screenshot-edit", "e.png", "--screenshot-preview", "p.png"])
     assert shots.shot_edit == "e.png" && shots.shot_preview == "p.png"
 }
+
+test "overwrite and error dialogs render their buttons" {
+    provide { std.sys.Host } {
+        let dir = std.test.TempDir.with_prefix("blyte-dlg")?
+        defer dir.close_quiet()
+        let a = dir.join("a.md")?
+        let b = dir.join("b.md")?
+        std.sys.Fs.write_atomic(a, std.bytes.of_str("one"))?
+        std.sys.Fs.write_atomic(b, std.bytes.of_str("two"))?
+        let s = fresh_state()
+        s.persist = false
+        open_path(mut s, a)
+        replace_active_doc(mut s, "changed")
+        let c1 = ui.Cmds.new<Msg>()
+        let _ = on(mut s, .SaveAsDialog, mut c1)
+        let c2 = ui.Cmds.new<Msg>()
+        let _ = on(mut s, .DialogPath(b.clone()), mut c2)
+        let c3 = ui.Cmds.new<Msg>()
+        let _ = on(mut s, .DialogConfirm, mut c3)
+        assert s.dialog is DialogKind.Overwrite
+        let scene = ui.Scene.open<Msg>(96, 980.0, 700.0)
+        scene.prefer(.Instant)
+        let shell = ui.Window.headless(.Dark)
+        let _ = scene.step_with(s, mut shell, ui.OutlineText {}, draw)
+        let layer = ui.key("stage").child("modal_layer")
+        assert scene.rect_of(layer.child("dialog").child("dialog_buttons").child("dialog_overwrite")).is_some()
+        assert scene.rect_of(layer.child("dialog").child("dialog_buttons").child("dialog_cancel")).is_some()
+        let c4 = ui.Cmds.new<Msg>()
+        let _ = on(mut s, .DialogCancel, mut c4)
+        s.dialog = DialogKind.Error
+        s.dialog_message = "Cannot save /nope"
+        let scene2 = ui.Scene.open<Msg>(96, 980.0, 700.0)
+        scene2.prefer(.Instant)
+        let shell2 = ui.Window.headless(.Dark)
+        let _ = scene2.step_with(s, mut shell2, ui.OutlineText {}, draw)
+        let layer2 = ui.key("stage").child("modal_layer")
+        assert scene2.rect_of(layer2.child("dialog").child("dialog_buttons").child("dialog_ok")).is_some()
+        assert scene2.rect_of(layer2.child("dialog").child("dialog_message")).is_some()
+    }
+}
+
+test "tick polls external file change without theme probing" {
+    provide { std.sys.Host } {
+        let dir = std.test.TempDir.with_prefix("blyte-tick")?
+        defer dir.close_quiet()
+        let path = dir.join("tick.md")?
+        std.sys.Fs.write_atomic(path, std.bytes.of_str("v0\n"))?
+        let s = fresh_state()
+        s.persist = false
+        s.cli_override = true
+        s.dark = false
+        s.theme_pref = ThemePref.System
+        open_path(mut s, path)
+        let c1 = ui.Cmds.new<Msg>()
+        let _ = on(mut s, .Tick, mut c1)
+        assert !s.tabs.items[0].external && !s.dark
+        std.sys.Fs.write_atomic(path, std.bytes.of_str("v1\n"))?
+        let c2 = ui.Cmds.new<Msg>()
+        let _ = on(mut s, .Tick, mut c2)
+        assert s.tabs.items[0].external && !s.dark
+    }
+}
