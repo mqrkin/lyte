@@ -70,11 +70,12 @@ blood lint
 
 ## Ограничения пакета `ui` (не фейкованы)
 
-Эти пункты lyte нельзя реализовать через публичный API `pkg/ui` без форка библиотеки, поэтому они осознанно не эмулируются:
+Эти пункты lyte нельзя реализовать через публичный API `pkg/ui` без форка библиотеки, поэтому они осознанно не эмулируются. Соответствующие issue в upstream:
 
-- gutter с номерами строк (`Ctrl+L`) и отключение переноса строк (`Alt+Z`) — у `View.editor` нет таких опций;
-- drag&drop файлов — `HostCap.FileDrop` в `ui` зарезервирован, но события не доставляются;
-- кликабельные ссылки и inline-жирный/курсив в превью — рендерятся нативными блоками без HTML-движка.
+- gutter с номерами строк (`Ctrl+L`) — у `View.editor` нет такой опции ([#15172](https://github.com/anomalyco/blood/issues/15172)); отключение переноса строк (`Alt+Z`) и горизонтальный скролл — [#9219](https://github.com/anomalyco/blood/issues/9219), [#8549](https://github.com/anomalyco/blood/issues/8549), [#11632](https://github.com/anomalyco/blood/issues/11632);
+- drag&drop файлов — `HostCap.FileDrop` в `ui` зарезервирован, но события не доставляются ([#166](https://github.com/anomalyco/blood/issues/166));
+- кликабельные ссылки и inline-жирный/курсив в превью — рендерятся нативными блоками без HTML-движка ([#3273](https://github.com/anomalyco/blood/issues/3273), [#6568](https://github.com/anomalyco/blood/issues/6568));
+- копирование/вставка через команды `ui` и публичное состояние истории `SharedDocument` — [#9218](https://github.com/anomalyco/blood/issues/9218), [#2552](https://github.com/anomalyco/blood/issues/2552).
 
 ## Снимки
 
