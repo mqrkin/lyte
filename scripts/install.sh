@@ -8,6 +8,7 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 BIN_DIR="$HOME/.local/bin"
 APPS_DIR="$HOME/.local/share/applications"
 ICON_DIR="$HOME/.local/share/icons/hicolor/scalable/apps"
+LIB_DIR="$HOME/.local/lib/lyte"
 BIN="$BIN_DIR/lyte"
 
 if [ "$#" -gt 0 ]; then
@@ -28,7 +29,8 @@ else
     (cd "$ROOT" && blood build lyte.main -o "$BIN")
 fi
 
-mkdir -p "$APPS_DIR" "$ICON_DIR"
+mkdir -p "$APPS_DIR" "$ICON_DIR" "$LIB_DIR"
 sed "s|^Exec=.*|Exec=${BIN} %F|" "$ROOT/assets/lyte.desktop" > "$APPS_DIR/lyte.desktop"
 cp "$ROOT/assets/lyte.svg" "$ICON_DIR/lyte.svg"
+cp "$ROOT/scripts/portal_file_dialog.py" "$LIB_DIR/portal_file_dialog.py"
 echo "installed lyte to $BIN"

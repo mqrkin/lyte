@@ -87,6 +87,19 @@ struct DirItem {
     is_dir: bool
 }
 
+enum PortalOutcome {
+    Picked(str)
+    Cancelled
+    Failed
+}
+
+struct PortalDialog {
+    helper: str
+    save: bool
+    dir: str
+    name: str
+}
+
 struct State {
     tabs: Vec<Tab>
     active: u64 = 0u64
@@ -123,6 +136,8 @@ struct State {
     editor_cache_rev: u64 = 0u64
     editor_cache_pt: f32 = 0.0
     editor_cache_w: f32 = 0.0
+    use_system_dialog: bool = false
+    portal_helper: str = ""
 }
 
 priv fn base_name(path: str) -> str {
@@ -792,6 +807,56 @@ priv fn load_dialog_dir(mut s: State, path: str) needs { std.sys.Fs } {
     s.dialog_message = ""
 }
 
+priv fn file_exists(path: str) -> bool needs { std.sys.Fs } {
+    try { let _ = std.sys.Fs.lstat(path)?; true } catch { std.sys.IoError { .. } => false }
+}
+
+priv fn reset_file_dialog(mut s: State) {
+    s.dialog = DialogKind.None
+    s.dialog_path = ""
+    s.dialog_dir = ""
+    s.dialog_name = ""
+    s.dialog_items.clear()
+    s.dialog_message = ""
+}
+
+priv fn portal_session_ready() -> bool needs { std.sys.Env, std.sys.Fs } {
+    let has_bus = std.sys.Env.var("DBUS_SESSION_BUS_ADDRESS") is .Some
+    if !has_bus {
+        let rt = std.sys.Env.var("XDG_RUNTIME_DIR") ?? ""
+        if rt.len() > 0u64 && file_exists(join_dir(rt, "bus")) { has_bus = true }
+    }
+    let has_display = std.sys.Env.var("WAYLAND_DISPLAY") is .Some || std.sys.Env.var("DISPLAY") is .Some
+    has_bus && has_display
+}
+
+priv fn find_portal_helper() -> Option<str> needs { std.sys.Fs } {
+    let exe = try { std.sys.Fs.read_link("/proc/self/exe")? } catch { std.sys.IoError { .. } => return .None }
+    if exe.len() == 0u64 { return .None }
+    let dir = dir_name(exe)
+    let p1 = join_dir(join_dir(dir, "scripts"), "portal_file_dialog.py")
+    if file_exists(p1) { return .Some(p1) }
+    let p2 = dir.clone()
+    p2.push("/../lib/lyte/portal_file_dialog.py")
+    if file_exists(p2) { return .Some(p2) }
+    .None
+}
+
+priv fn portal_file(req: PortalDialog) -> PortalOutcome needs { std.sys.Process } {
+    let cmd = std.sys.command("python3")
+    std.sys.arg(mut cmd, req.helper)
+    std.sys.arg(mut cmd, if req.save { "save" } else { "open" })
+    std.sys.arg(mut cmd, req.dir)
+    std.sys.arg(mut cmd, req.name)
+    let out = try { std.sys.Process.run(cmd)? } catch { std.sys.IoError { .. } => return .Failed, std.sys.Nonzero { .. } => return .Failed }
+    let text = out.stdout.trim()
+    if text.starts_with("OK\t") {
+        return .Picked(text[3u64..text.len()].clone())
+    }
+    if text == "CANCEL" { return .Cancelled }
+    .Failed
+}
+
 priv fn start_open_dialog(mut s: State) needs { std.sys.Env, std.sys.Fs } {
     let dir = clean_dir(default_open_path(s))
     s.dialog = DialogKind.Open
@@ -931,12 +996,37 @@ priv fn after_save(mut s: State, mut cmds: ui.Cmds<Msg>) {
     update_find_status(mut s)
 }
 
-priv fn request_save(mut s: State, save_as: bool, mut cmds: ui.Cmds<Msg>) needs { std.sys.Env, std.sys.Fs } {
+priv fn request_save(mut s: State, save_as: bool, mut cmds: ui.Cmds<Msg>) needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
     if s.tabs.is_empty() { return }
     let idx = s.active
     let current = s.tabs.items[idx].path.clone()
     if save_as || current.len() == 0u64 {
         start_save_dialog(mut s)
+        if s.use_system_dialog && s.portal_helper.len() > 0u64 {
+            let outcome = portal_file(PortalDialog { helper: s.portal_helper.clone(), save: true, dir: s.dialog_dir.clone(), name: s.dialog_name.clone() })
+            match outcome {
+                .Picked(picked) => {
+                    let target = absolute_path(picked)
+                    if target.len() > 0u64 {
+                        let exists = file_exists(target)
+                        if exists && target != current {
+                            s.overwrite_path = target.clone()
+                            s.dialog = DialogKind.Overwrite
+                            s.dialog_path = target.clone()
+                            s.dialog_message = "File already exists:\n${target}\nOverwrite it?"
+                        } else if do_save(mut s, idx, target) {
+                            after_save(mut s, mut cmds)
+                        }
+                    }
+                    return
+                }
+                .Cancelled => {
+                    reset_file_dialog(mut s)
+                    return
+                }
+                .Failed => {}
+            }
+        }
         cmds.focus(dialog_field_id())
         return
     }
@@ -1145,7 +1235,7 @@ priv fn toggle_preview(mut s: State) {
     update_find_status(mut s)
 }
 
-priv fn confirm_dialog(mut s: State, mut cmds: ui.Cmds<Msg>) needs { std.sys.Env, std.sys.Fs } {
+priv fn confirm_dialog(mut s: State, mut cmds: ui.Cmds<Msg>) needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
     if s.dialog is DialogKind.Open {
         if s.dialog_name.len() == 0u64 {
             s.dialog_message = "Select a file"
@@ -1388,7 +1478,16 @@ priv fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.sys.
         }
         .OpenDialog => {
             start_open_dialog(mut s)
-            cmds.focus(ui.Id.none())
+            if s.use_system_dialog && s.portal_helper.len() > 0u64 {
+                let outcome = portal_file(PortalDialog { helper: s.portal_helper.clone(), save: false, dir: s.dialog_dir.clone(), name: "" })
+                match outcome {
+                    .Picked(picked) => open_path(mut s, picked)
+                    .Cancelled => reset_file_dialog(mut s)
+                    .Failed => cmds.focus(ui.Id.none())
+                }
+            } else {
+                cmds.focus(ui.Id.none())
+            }
         }
         .Save => request_save(mut s, false, mut cmds)
         .SaveAsDialog => request_save(mut s, true, mut cmds)
@@ -2238,6 +2337,12 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Proc
         state.tabs.items[idx].preview_open = true
         state.preview_active = true
         state.status = ""
+    }
+    if portal_session_ready() {
+        if find_portal_helper() is .Some(helper) {
+            state.use_system_dialog = true
+            state.portal_helper = helper
+        }
     }
     provide { ui.WindowHost } {
         let runner = ui.app.Runner.open<ui.app.Main, Msg>()
