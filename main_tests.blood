@@ -520,3 +520,180 @@ test "tick polls external file change without theme probing" {
         assert s.tabs.items[0].external && !s.dark
     }
 }
+
+priv fn test_on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
+    on(mut s, move msg, mut cmds)
+    cmds
+}
+
+test "line and column are 1-based UTF-8 aware and hidden on empty or preview" {
+    assert line_col("abc", 0u64) == (1u64, 1u64)
+    assert line_col("abc", 3u64) == (1u64, 4u64)
+    assert line_col("Привет\nмир", 12u64) == (1u64, 7u64)
+    assert line_col("Привет\nмир", 13u64) == (2u64, 1u64)
+    assert line_col("Привет\nмир", 18u64) == (2u64, 3u64)
+    assert line_col("Привет\nмир", 19u64) == (2u64, 4u64)
+    assert line_col("a\nb\n", 4u64) == (3u64, 1u64)
+    assert line_col("Привет", 100u64) == (1u64, 7u64)
+    // Mid-character byte offset clamps down instead of splitting UTF-8.
+    assert line_col("Привет", 3u64) == (1u64, 2u64)
+
+    let s = fresh_state()
+    s.persist = false
+    let empty_scene = ui.Scene.open<Msg>(96, 980.0, 700.0)
+    empty_scene.prefer(.Instant)
+    let shell0 = ui.Window.headless(.Dark)
+    let _ = empty_scene.step_with(s, mut shell0, ui.OutlineText {}, draw)
+    assert empty_scene.rect_of(ui.key("stage").child("root").child("statusbar").child("cursor")).is_none()
+
+    add_tab(mut s, "Привет\nмир", "")
+    let idx = s.active
+    let pane = s.tabs.items[idx].pane
+    assert s.tabs.items[idx].doc.position(pane, 0u64, ui.doc.Selection { anchor: 6u64, caret: 6u64 }, 0.0)
+    let scene = ui.Scene.open<Msg>(96, 980.0, 700.0)
+    scene.prefer(.Instant)
+    let shell = ui.Window.headless(.Dark)
+    let _ = scene.step_with(s, mut shell, ui.OutlineText {}, draw)
+    assert scene.rect_of(ui.key("stage").child("root").child("statusbar").child("cursor")).is_some()
+
+    s.preview_active = true
+    let scene2 = ui.Scene.open<Msg>(96, 980.0, 700.0)
+    scene2.prefer(.Instant)
+    let shell2 = ui.Window.headless(.Dark)
+    let _ = scene2.step_with(s, mut shell2, ui.OutlineText {}, draw)
+    assert scene2.rect_of(ui.key("stage").child("root").child("statusbar").child("cursor")).is_none()
+
+    let empty = fresh_state()
+    empty.persist = false
+    add_tab(mut empty, "", "")
+    let scene3 = ui.Scene.open<Msg>(96, 980.0, 700.0)
+    scene3.prefer(.Instant)
+    let shell3 = ui.Window.headless(.Dark)
+    let _ = scene3.step_with(empty, mut shell3, ui.OutlineText {}, draw)
+    assert scene3.rect_of(ui.key("stage").child("root").child("statusbar").child("cursor")).is_none()
+}
+
+test "wrap selection keeps reversed and UTF-8 selection, scroll and one undo step" {
+    provide { std.sys.Host } {
+        let s = fresh_state()
+        s.persist = false
+        add_tab(mut s, "Привет мир", "")
+        let idx = s.active
+        let pane = s.tabs.items[idx].pane
+        // Reversed selection over "мир" (bytes 13..19), scrolled.
+        assert s.tabs.items[idx].doc.position(pane, 0u64, ui.doc.Selection { anchor: 19u64, caret: 13u64 }, 42.0)
+        let c1 = ui.Cmds.new<Msg>()
+        let _ = on(mut s, .WrapBold, mut c1)
+        assert s.tabs.items[idx].doc.text() == "Привет **мир**"
+        let .Some(se) = s.tabs.items[idx].doc.session(pane) else { assert false; return }
+        let sel = se.selection
+        assert sel == ui.doc.Selection { anchor: 15u64, caret: 21u64 }
+        assert se.scroll_y == 42.0
+        assert s.tabs.items[idx].doc.undo_len() == 1u64
+
+        // Mid-character endpoints clamp to grapheme edges and wrap the whole char.
+        let s2 = fresh_state()
+        s2.persist = false
+        add_tab(mut s2, "Привет мир", "")
+        let idx2 = s2.active
+        let pane2 = s2.tabs.items[idx2].pane
+        assert s2.tabs.items[idx2].doc.position(pane2, 0u64, ui.doc.Selection { anchor: 14u64, caret: 16u64 }, 3.0)
+        let c2 = ui.Cmds.new<Msg>()
+        let _ = on(mut s2, .WrapItalic, mut c2)
+        assert s2.tabs.items[idx2].doc.text() == "Привет *м*ир"
+        let .Some(s2sess) = s2.tabs.items[idx2].doc.session(pane2) else { assert false; return }
+        assert s2sess.selection == ui.doc.Selection { anchor: 14u64, caret: 16u64 }
+        assert s2sess.scroll_y == 3.0
+        assert s2.tabs.items[idx2].doc.undo_len() == 1u64
+
+        // Empty caret inserts markers and parks the caret inside them.
+        let s3 = fresh_state()
+        s3.persist = false
+        add_tab(mut s3, "abc", "")
+        let idx3 = s3.active
+        let pane3 = s3.tabs.items[idx3].pane
+        assert s3.tabs.items[idx3].doc.position(pane3, 0u64, ui.doc.Selection { anchor: 1u64, caret: 1u64 }, 0.0)
+        let c3 = ui.Cmds.new<Msg>()
+        let _ = on(mut s3, .WrapCode, mut c3)
+        assert s3.tabs.items[idx3].doc.text() == "a``bc"
+        let .Some(s3sess) = s3.tabs.items[idx3].doc.session(pane3) else { assert false; return }
+        assert s3sess.selection == ui.doc.Selection { anchor: 2u64, caret: 2u64 }
+        assert s3.tabs.items[idx3].doc.undo_len() == 1u64
+
+        // Undo restores the original text in one step.
+        let .Some(right) = s.tabs.items[idx].doc.lifetimes.right(pane.key) else { assert false; return }
+        let undo = ui.EditorChange {
+            document: s.tabs.items[idx].doc.owner
+            target: right.target
+            change: ui.FieldChange { operation: .Undo, selection: ui.doc.Selection {}, basis: .Some(s.tabs.items[idx].doc.rev()) }
+        }
+        assert s.tabs.items[idx].doc.apply_change(undo) is .Some(_)
+        assert s.tabs.items[idx].doc.text() == "Привет мир"
+        assert s.tabs.items[idx].doc.undo_len() == 0u64
+
+        // Preview is a no-op.
+        s.preview_active = true
+        let c4 = ui.Cmds.new<Msg>()
+        let _ = on(mut s, .WrapBold, mut c4)
+        assert s.tabs.items[idx].doc.text() == "Привет мир"
+    }
+}
+
+priv fn wrap_key_case(key: ui.KeyIn, expected: str, want_anchor: u64, want_caret: u64) needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
+    let s = fresh_state()
+    s.persist = false
+    add_tab(mut s, "abc", "")
+    let idx = s.active
+    let pane = s.tabs.items[idx].pane
+    assert s.tabs.items[idx].doc.position(pane, 0u64, ui.doc.Selection { anchor: 1u64, caret: 2u64 }, 9.0)
+    let scene = ui.Scene.open<Msg>(96, 980.0, 700.0)
+    scene.prefer(.Instant)
+    let shell = ui.Window.headless(.Dark)
+    let _ = scene.step_with(s, mut shell, ui.OutlineText {}, draw)
+    scene.input_with(mut s, .Focus { id: editor_id() }, draw, test_on)
+    scene.input_with(mut s, .Key { key, mods: ui.Mods { cmd: true } }, draw, test_on)
+    assert s.tabs.items[idx].doc.text() == expected
+    assert s.tabs.items[idx].doc.undo_len() == 1u64
+    let .Some(sess) = s.tabs.items[idx].doc.session(pane) else { assert false; return }
+    assert sess.selection == ui.doc.Selection { anchor: want_anchor, caret: want_caret }
+    assert sess.scroll_y == 9.0
+    scene.input_with(mut s, .Key { key: ui.KeyIn.Char { ch: 'z' }, mods: ui.Mods { cmd: true } }, draw, test_on)
+    assert s.tabs.items[idx].doc.text() == "abc"
+    assert s.tabs.items[idx].doc.undo_len() == 0u64
+}
+
+test "editor shortcuts wrap selection with latin and cyrillic keys" {
+    provide { std.sys.Host } {
+        wrap_key_case(ui.KeyIn.Char { ch: 'b' }, "a**b**c", 3u64, 4u64)
+        wrap_key_case(ui.KeyIn.Char { ch: 'и' }, "a**b**c", 3u64, 4u64)
+        wrap_key_case(ui.KeyIn.Char { ch: 'i' }, "a*b*c", 2u64, 3u64)
+        wrap_key_case(ui.KeyIn.Char { ch: 'ш' }, "a*b*c", 2u64, 3u64)
+        wrap_key_case(ui.KeyIn.Char { ch: 'k' }, "a`b`c", 2u64, 3u64)
+        wrap_key_case(ui.KeyIn.Char { ch: 'л' }, "a`b`c", 2u64, 3u64)
+    }
+}
+
+test "wrap shortcuts are no-op while find query is focused" {
+    provide { std.sys.Host } {
+        let s = fresh_state()
+        s.persist = false
+        add_tab(mut s, "abc", "")
+        let idx = s.active
+        let pane = s.tabs.items[idx].pane
+        assert s.tabs.items[idx].doc.position(pane, 0u64, ui.doc.Selection { anchor: 1u64, caret: 2u64 }, 0.0)
+        s.find_open = true
+        s.find_query = "b"
+        update_find_status(mut s)
+        let scene = ui.Scene.open<Msg>(96, 980.0, 700.0)
+        scene.prefer(.Instant)
+        let shell = ui.Window.headless(.Dark)
+        let _ = scene.step_with(s, mut shell, ui.OutlineText {}, draw)
+        scene.input_with(mut s, .Focus { id: find_field_id() }, draw, test_on)
+        scene.input_with(mut s, .Key { key: ui.KeyIn.Char { ch: 'b' }, mods: ui.Mods { cmd: true } }, draw, test_on)
+        scene.input_with(mut s, .Key { key: ui.KeyIn.Char { ch: 'и' }, mods: ui.Mods { cmd: true } }, draw, test_on)
+        assert s.tabs.items[idx].doc.text() == "abc"
+        let .Some(sess) = s.tabs.items[idx].doc.session(pane) else { assert false; return }
+        assert sess.selection == ui.doc.Selection { anchor: 1u64, caret: 2u64 }
+        assert s.tabs.items[idx].doc.undo_len() == 0u64
+    }
+}

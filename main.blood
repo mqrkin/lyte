@@ -55,6 +55,9 @@ enum Msg {
     ZoomIn
     ZoomOut
     ZoomReset
+    WrapBold
+    WrapItalic
+    WrapCode
     Escape
 }
 
@@ -146,6 +149,23 @@ priv fn count_lines(text: str) -> u64 {
 
 priv fn char_count(text: str) -> u64 {
     std.text.char_count(text)
+}
+
+/// 1-based logical line and UTF-8 character column for byte offset `at`.
+priv fn line_col(text: str, at: u64) -> (u64, u64) {
+    let n = text.len()
+    let pos = if at > n { n } else { at }
+    let pos = if text.is_char_boundary(pos) { pos } else { text.floor_char_boundary(pos) }
+    let line = 1u64
+    let line_start = 0u64
+    for i in 0..pos {
+        if text.byte(i) == 10u8 {
+            line += 1u64
+            line_start = i + 1u64
+        }
+    }
+    let col = char_count(text[line_start..pos]) + 1u64
+    (line, col)
 }
 
 priv fn clamp_pt(pt: f32) -> f32 {
@@ -1103,6 +1123,42 @@ priv fn editor_id() -> ui.Id { ui.key("stage").child("root").child("editor") }
 priv fn dialog_field_id() -> ui.Id { ui.key("stage").child("modal_layer").child("dialog").child("dialog_path") }
 priv fn find_field_id() -> ui.Id { ui.key("stage").child("root").child("findbar").child("find_query") }
 
+/// Wraps the current selection (or caret) with inline markers in one undo step.
+priv fn wrap_selection(mut s: State, left: str, right: str) {
+    if s.tabs.is_empty() || s.preview_active { return }
+    let idx = s.active
+    let pane = s.tabs.items[idx].pane
+    let .Some(sess) = s.tabs.items[idx].doc.session(pane) else { return }
+    let .Some(r) = s.tabs.items[idx].doc.lifetimes.right(pane.key) else { return }
+    let target = r.target
+    let text = s.tabs.items[idx].doc.text().to_owned()
+    let rev = s.tabs.items[idx].doc.rev()
+    let anchor = sess.selection.anchor
+    let caret = sess.selection.caret
+    let lo0 = if anchor < caret { anchor } else { caret }
+    let hi0 = if anchor > caret { anchor } else { caret }
+    let lo = ui.doc.boundary(text, lo0, .Before)
+    let hi = ui.doc.boundary(text, hi0, .Before)
+    let new_text = left.clone()
+    new_text.push(text[lo..hi])
+    new_text.push(right)
+    let change = ui.FieldChange {
+        operation: .Type
+        selection: ui.doc.Selection { anchor: lo, caret: hi }
+        text: new_text
+        basis: .Some(rev)
+    }
+    let edit = ui.EditorChange { document: s.tabs.items[idx].doc.owner, target, change: move change }
+    if s.tabs.items[idx].doc.apply_change(edit) is .Some(_) {
+        let sel = ui.doc.Selection { anchor: lo + left.len(), caret: hi + left.len() }
+        let new_rev = s.tabs.items[idx].doc.rev()
+        let _ = s.tabs.items[idx].doc.position(pane, new_rev, sel, sess.scroll_y)
+        s.tabs.items[idx].has_match = false
+        s.status = ""
+        update_find_status(mut s)
+    }
+}
+
 priv fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
     match move msg {
         .Tick => {
@@ -1215,6 +1271,9 @@ priv fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.sys.
             save_config(s)
             s.status = "Zoom ${s.font_pt}pt"
         }
+        .WrapBold => wrap_selection(mut s, "**", "**")
+        .WrapItalic => wrap_selection(mut s, "*", "*")
+        .WrapCode => wrap_selection(mut s, "`", "`")
         .Escape => {
             if !(s.dialog is DialogKind.None) {
                 s.dialog = DialogKind.None
@@ -1390,6 +1449,20 @@ priv fn draw(s: State, mut v: ui.View<Msg>) {
         tab_dirty(tab)
     } else {
         false
+    }
+    let ln_col = if s.tabs.is_empty() || s.preview_active {
+        ""
+    } else if s.tabs.get_view(active_index) is .Some(tab) {
+        if tab.doc.text().len() == 0u64 {
+            ""
+        } else if tab.doc.session(tab.pane) is .Some(sess) {
+            let (ln, col) = line_col(tab.doc.text(), sess.selection.caret)
+            "Ln ${ln}, Col ${col}"
+        } else {
+            ""
+        }
+    } else {
+        ""
     }
     let active_path = if s.tabs.is_empty() {
         ""
@@ -1584,6 +1657,12 @@ priv fn draw(s: State, mut v: ui.View<Msg>) {
                         style: editor_st
                     }
                     v.editor("editor", "Start typing…", tab.doc, tab.pane, spec) { move c => .Edit(move c) }
+                    v.on_key(ui.KeyIn.Char { ch: 'b' }, ui.Mods { cmd: true }, .WrapBold)
+                    v.on_key(ui.KeyIn.Char { ch: 'и' }, ui.Mods { cmd: true }, .WrapBold)
+                    v.on_key(ui.KeyIn.Char { ch: 'i' }, ui.Mods { cmd: true }, .WrapItalic)
+                    v.on_key(ui.KeyIn.Char { ch: 'ш' }, ui.Mods { cmd: true }, .WrapItalic)
+                    v.on_key(ui.KeyIn.Char { ch: 'k' }, ui.Mods { cmd: true }, .WrapCode)
+                    v.on_key(ui.KeyIn.Char { ch: 'л' }, ui.Mods { cmd: true }, .WrapCode)
                 }
             }
 
@@ -1592,6 +1671,9 @@ priv fn draw(s: State, mut v: ui.View<Msg>) {
                 v.text("tabname", "${mark}${active_name}", muted_st)
                 v.text("lines", "${line_count} lines", muted_st)
                 v.text("chars", "${char_n} chars", muted_st)
+                if ln_col.len() > 0u64 {
+                    v.text("cursor", ln_col, muted_st)
+                }
                 v.text("encoding", "UTF-8", muted_st)
                 v.space()
                 v.text("hint", status_right, muted_st)
