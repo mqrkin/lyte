@@ -1,14 +1,14 @@
 # blyte — Native Blood Editor
 
-Нативный редактор с **быстрым** превью, таблицами, задачами и блоками кода.
+A native editor with **fast** preview, tables, tasks, and code blocks.
 
-## Возможности
+## Features
 
-- [x] Вкладки и превью отдельной вкладкой
-- [x] Поиск и замена без учёта регистра
-- [ ] Слежение за файлом на диске
+- [x] Tabs and a separate preview tab
+- [x] Case-insensitive find and replace
+- [ ] External file change watching
 
-> Чистая типографика, без Electron и WebKit.
+> Clean typography, no Electron and no WebKit.
 
 | Feature | Engine | Footprint |
 | --- | --- | --- |
