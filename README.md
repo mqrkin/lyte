@@ -49,6 +49,13 @@ blood build blyte.main -o blyte
 ./blyte docs/demo.md
 ```
 
+Установка в `~/.local` (бинарь, desktop-файл, иконка):
+
+```sh
+./scripts/install.sh                # собрать через blood и установить
+./scripts/install.sh path/to/blyte  # установить готовый бинарь (blood не нужен)
+```
+
 ## Проверки
 
 ```sh
