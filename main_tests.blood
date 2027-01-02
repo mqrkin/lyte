@@ -127,7 +127,7 @@ test "headless draw shows editor chrome and external banner" {
     let shell = ui.Window.headless(.Dark)
     let _ = scene.step_with(s, mut shell, ui.OutlineText {}, draw)
     let root = ui.key("stage").child("root")
-    assert scene.rect_of(root.child("topbar").child("brand")).is_some()
+    assert scene.rect_of(root.child("topbar").child("brand")).is_none()
     assert scene.rect_of(root.child("tabbar").child("tabs_row")).is_some()
     assert scene.rect_of(root.child("external_bar").child("reload")).is_some()
     assert scene.rect_of(root.child("findbar").child("find_status")).is_some()

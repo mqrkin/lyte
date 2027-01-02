@@ -1688,7 +1688,6 @@ priv fn draw(s: State, mut v: ui.View<Msg>) {
             v.key(ui.KeyIn.Char { ch: 'м' }, ui.Mods { cmd: true, shift: true }, .TogglePreview)
 
             v.row("topbar", ui.Box { h: .Hug, gap: 8.0, align: .Center, style: bar_st }) { mut v =>
-                v.text("brand", "blyte", v.style(ui.Style { font: ui.Font.sized(15.0, ui.FACE_SEMIBOLD), color: .Some(t.accent) }))
                 v.space()
                 ui.kit.button(mut v, "new", "New", btn_style, tok, .NewTab)
                 ui.kit.button(mut v, "open", "Open", btn_style, tok, .OpenDialog)
