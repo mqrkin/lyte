@@ -8,7 +8,7 @@ A native text and Markdown editor written in [Blood](https://github.com/anomalyc
 - Markdown preview in a separate tab bound to its editor: `Ctrl+Shift+V` opens the preview, pressing it again returns to the source; closing the editor closes the preview.
 - Native preview rendering: headings, paragraphs, lists, checkboxes, quotes with a bar, tables, code blocks in a card, horizontal rules.
 - Mouse wheel and trackpad scrolling in the editor view (including Markdown source) without moving the caret or selection; the preview scrolls the same way.
-- Opening and saving files through the built-in path dialog; writes are atomic (`std.sys.Fs.write_atomic`). `Ctrl+S` on an untitled buffer proposes `~/untitled.txt` (or the current file's directory), and `Save As` asks for confirmation before overwriting an existing file.
+- Opening and saving files through a built-in file browser dialog (folder/file list, Up/Home navigation, filename field for Save As, selected-file highlighting); writes are atomic (`std.sys.Fs.write_atomic`). `Ctrl+S` on an untitled buffer proposes `~/untitled.txt` (or the current file's directory), and `Save As` asks for confirmation before overwriting an existing file.
 - Case-insensitive find and replace: `Ctrl+F` for find only, `Ctrl+H` with replace; counter `1 / 3`, `3 found`, `No results`, wrapping forward and backward.
 - Dark and light themes persisted in `~/.config/lyte/lyte.conf` (`themeMode`, `fontPt`, default 14 pt); in `system` mode the theme follows the portal/GNOME/GTK preference and is polled live. `--dark`/`--light` override the theme for the session.
 - External file changes: disk polling and a `File changed on disk` banner with Reload/Dismiss buttons; after Dismiss the same content does not reappear, while new content does.
@@ -67,7 +67,7 @@ blood test
 blood lint
 ```
 
-27 tests cover paths/suffixes, CLI parsing, case-insensitive find and replace, the Markdown block parser, tabs and preview slots, external-change polling, unsaved/overwrite/error dialogs, real read/write via `TempDir`, theme/font config, `Ln/Col`, `Ctrl+B/I/K` wrappers (Latin and Cyrillic, undo, find-field focus), wheel scrolling, headless rendering, and message handlers.
+28 tests cover paths/suffixes, CLI parsing, case-insensitive find and replace, the Markdown block parser, tabs and preview slots, external-change polling, unsaved/overwrite/error dialogs, real read/write via `TempDir`, theme/font config, `Ln/Col`, `Ctrl+B/I/K` wrappers (Latin and Cyrillic, undo, find-field focus), wheel scrolling, headless rendering, and message handlers.
 
 ## `ui` package limitations (not faked)
 

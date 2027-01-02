@@ -152,8 +152,8 @@ test "on handles theme zoom navigation and dialogs" {
         let _ = on(mut s, .OpenDialog, mut c4)
         assert s.dialog is DialogKind.Open
         let c5 = ui.Cmds.new<Msg>()
-        let _ = on(mut s, .DialogPath("/tmp/x"), mut c5)
-        assert s.dialog_path == "/tmp/x"
+        let _ = on(mut s, .DialogName("x"), mut c5)
+        assert s.dialog_name == "x" && s.dialog_path.ends_with("/x")
         let c6 = ui.Cmds.new<Msg>()
         let _ = on(mut s, .Escape, mut c6)
         assert s.dialog is DialogKind.None
@@ -192,9 +192,9 @@ test "open edit save roundtrip via TempDir" {
         let c = ui.Cmds.new<Msg>()
         let _ = on(mut s, .SaveAsDialog, mut c)
         assert s.dialog is DialogKind.SaveAs
-        assert s.dialog_path == path
+        assert s.dialog_name == "note.md" && s.dialog_path == path
         let c2 = ui.Cmds.new<Msg>()
-        let _ = on(mut s, .DialogPath(other.clone()), mut c2)
+        let _ = on(mut s, .DialogName("copy.txt"), mut c2)
         let c3 = ui.Cmds.new<Msg>()
         let _ = on(mut s, .DialogConfirm, mut c3)
         assert s.tabs.items[0].path == other
@@ -372,11 +372,12 @@ test "saving untitled proposes untitled.txt in a directory dialog" {
         let c1 = ui.Cmds.new<Msg>()
         let _ = on(mut s, .Save, mut c1)
         assert s.dialog is DialogKind.SaveAs
+        assert s.dialog_name == "untitled.txt"
         assert s.dialog_path.ends_with("/untitled.txt")
         let c2 = ui.Cmds.new<Msg>()
         let _ = on(mut s, .OpenDialog, mut c2)
         assert s.dialog is DialogKind.Open
-        assert s.dialog_path.ends_with("/")
+        assert s.dialog_dir.len() > 0u64 && s.dialog_name == ""
     }
 }
 
@@ -395,7 +396,7 @@ test "save as over existing file asks before overwriting" {
         let c1 = ui.Cmds.new<Msg>()
         let _ = on(mut s, .SaveAsDialog, mut c1)
         let c2 = ui.Cmds.new<Msg>()
-        let _ = on(mut s, .DialogPath(b.clone()), mut c2)
+        let _ = on(mut s, .DialogName(base_name(b)), mut c2)
         let c3 = ui.Cmds.new<Msg>()
         let _ = on(mut s, .DialogConfirm, mut c3)
         assert s.dialog is DialogKind.Overwrite
@@ -408,7 +409,7 @@ test "save as over existing file asks before overwriting" {
         let c5 = ui.Cmds.new<Msg>()
         let _ = on(mut s, .SaveAsDialog, mut c5)
         let c6 = ui.Cmds.new<Msg>()
-        let _ = on(mut s, .DialogPath(b.clone()), mut c6)
+        let _ = on(mut s, .DialogName(base_name(b)), mut c6)
         let c7 = ui.Cmds.new<Msg>()
         let _ = on(mut s, .DialogConfirm, mut c7)
         assert s.dialog is DialogKind.Overwrite
@@ -474,7 +475,7 @@ test "overwrite and error dialogs render their buttons" {
         let c1 = ui.Cmds.new<Msg>()
         let _ = on(mut s, .SaveAsDialog, mut c1)
         let c2 = ui.Cmds.new<Msg>()
-        let _ = on(mut s, .DialogPath(b.clone()), mut c2)
+        let _ = on(mut s, .DialogName(base_name(b)), mut c2)
         let c3 = ui.Cmds.new<Msg>()
         let _ = on(mut s, .DialogConfirm, mut c3)
         assert s.dialog is DialogKind.Overwrite
@@ -745,4 +746,55 @@ test "dark theme uses a pure black editor background" {
     let dark = app_theme(true)
     assert dark.bg == ui.Color.from_rgb(0x000000u32, 1.0)
     assert app_theme(false).bg == ui.Color.from_rgb(0xffffffu32, 1.0)
+}
+
+test "file dialog browses folders and opens files" {
+    provide { std.sys.Host } {
+        let dir = std.test.TempDir.with_prefix("lyte-browser")?
+        defer dir.close_quiet()
+        let sub = dir.join("sub")?
+        std.sys.Fs.make_dir_all(sub)?
+        let file = dir.join("pick.md")?
+        std.sys.Fs.write_atomic(file, std.bytes.of_str("picked"))?
+        let s = fresh_state()
+        s.persist = false
+        add_tab(mut s, "seed", file)
+        let c1 = ui.Cmds.new<Msg>()
+        let _ = on(mut s, .OpenDialog, mut c1)
+        assert s.dialog is DialogKind.Open
+        assert s.dialog_dir == clean_dir(dir.path())
+        let has_sub = false
+        let has_file = false
+        for i in 0..s.dialog_items.len() {
+            if s.dialog_items.get_view(i) is .Some(item) {
+                if item.name == "sub" && item.is_dir { has_sub = true }
+                if item.name == "pick.md" && !item.is_dir { has_file = true }
+            }
+        }
+        assert has_sub && has_file
+        let c2 = ui.Cmds.new<Msg>()
+        let _ = on(mut s, .DialogEnter("sub"), mut c2)
+        assert s.dialog_dir == sub && s.dialog_name == ""
+        let c3 = ui.Cmds.new<Msg>()
+        let _ = on(mut s, .DialogUp, mut c3)
+        assert s.dialog_dir == clean_dir(dir.path())
+        let c4 = ui.Cmds.new<Msg>()
+        let _ = on(mut s, .DialogEnter("pick.md"), mut c4)
+        assert s.dialog_name == "pick.md" && s.dialog_path == file
+        let c5 = ui.Cmds.new<Msg>()
+        let _ = on(mut s, .DialogConfirm, mut c5)
+        assert s.dialog is DialogKind.None && s.tabs.items[0].path == file
+        // Save As shows the browser list and a filename field instead of a raw path input.
+        let c6 = ui.Cmds.new<Msg>()
+        let _ = on(mut s, .SaveAsDialog, mut c6)
+        let scene = ui.Scene.open<Msg>(160, 980.0, 700.0)
+        scene.prefer(.Instant)
+        let shell = ui.Window.headless(.Dark)
+        let _ = scene.step_with(s, mut shell, ui.OutlineText {}, draw)
+        let dlg = ui.key("stage").child("modal_layer").child("dialog")
+        assert scene.rect_of(dlg.child("dialog_list")).is_some()
+        assert scene.rect_of(dlg.child("dialog_name")).is_some()
+        assert scene.rect_of(dlg.child("dialog_nav").child("dialog_up")).is_some()
+        assert scene.rect_of(dlg.child("dialog_buttons").child("dialog_ok")).is_some()
+    }
 }

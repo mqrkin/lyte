@@ -32,7 +32,10 @@ enum Msg {
     OpenDialog
     Save
     SaveAsDialog
-    DialogPath(str)
+    DialogName(str)
+    DialogEnter(str)
+    DialogUp
+    DialogHome
     DialogConfirm
     DialogDiscard
     DialogCancel
@@ -79,6 +82,11 @@ struct Tab {
     view_scroll: f32 = 0.0
 }
 
+struct DirItem {
+    name: str
+    is_dir: bool
+}
+
 struct State {
     tabs: Vec<Tab>
     active: u64 = 0u64
@@ -89,6 +97,9 @@ struct State {
     font_pt: f32 = DEFAULT_FONT_PT
     dialog: DialogKind = DialogKind.None
     dialog_path: str = ""
+    dialog_dir: str = ""
+    dialog_name: str = ""
+    dialog_items: Vec<DirItem>
     dialog_message: str = ""
     overwrite_path: str = ""
     pending: Pending = Pending.None
@@ -637,7 +648,7 @@ priv fn preview_blocks(src: str) -> Vec<PBlock> {
 }
 
 priv fn fresh_state() -> State {
-    State { tabs: Vec.with_capacity<Tab>(4) }
+    State { tabs: Vec.with_capacity<Tab>(4), dialog_items: Vec.with_capacity<DirItem>(32) }
 }
 
 priv fn doc_id(seq: u64) -> ui.Id {
@@ -749,6 +760,58 @@ priv fn default_save_path(s: State) -> str needs { std.sys.Env } {
     out
 }
 
+priv fn clean_dir(path: str) -> str {
+    let n = path.len()
+    if n <= 1u64 { return path.clone() }
+    let end = if path.byte(n - 1u64) == 47u8 { n - 1u64 } else { n }
+    path[0..end].clone()
+}
+
+priv fn join_dir(dir: str, name: str) -> str {
+    let out = dir.clone()
+    if !out.ends_with("/") { out.push("/") }
+    out.push(name)
+    out
+}
+
+/// Fills the file-dialog listing with directories first, then files (dot entries hidden).
+priv fn load_dialog_dir(mut s: State, path: str) needs { std.sys.Fs } {
+    let dir = clean_dir(path)
+    s.dialog_dir = dir.clone()
+    let entries = try { std.sys.Fs.list(dir)? } catch { std.sys.IoError { .. } => { s.dialog_items.clear(); s.dialog_message = "Cannot open ${dir}"; return } }
+    let dirs = Vec.with_capacity<DirItem>(entries.len())
+    let files = Vec.with_capacity<DirItem>(entries.len())
+    for e in entries {
+        if e.name.len() == 0u64 || e.name.byte(0u64) == 46u8 { continue }
+        let item = DirItem { name: e.name.clone(), is_dir: e.kind is std.sys.FileKind.Dir }
+        if item.is_dir { dirs.push(item) } else { files.push(item) }
+    }
+    s.dialog_items.clear()
+    for d in move dirs { s.dialog_items.push(d) }
+    for f in move files { s.dialog_items.push(f) }
+    s.dialog_message = ""
+}
+
+priv fn start_open_dialog(mut s: State) needs { std.sys.Env, std.sys.Fs } {
+    let dir = clean_dir(default_open_path(s))
+    s.dialog = DialogKind.Open
+    s.dialog_name = ""
+    s.dialog_path = ""
+    load_dialog_dir(mut s, dir)
+}
+
+priv fn start_save_dialog(mut s: State) needs { std.sys.Env, std.sys.Fs } {
+    if s.tabs.is_empty() { return }
+    let idx = s.active
+    let current = s.tabs.items[idx].path.clone()
+    let name = if current.len() > 0u64 { base_name(current) } else { "untitled.txt" }
+    let dir = if current.len() > 0u64 { dir_name(current) } else { clean_dir(default_open_path(s)) }
+    s.dialog = DialogKind.SaveAs
+    load_dialog_dir(mut s, dir)
+    s.dialog_name = name
+    s.dialog_path = join_dir(s.dialog_dir, s.dialog_name)
+}
+
 priv fn open_path(mut s: State, raw: str) needs { std.sys.Env, std.sys.Fs } {
     let path = absolute_path(raw)
     if path.len() == 0u64 {
@@ -796,6 +859,9 @@ priv fn open_path(mut s: State, raw: str) needs { std.sys.Env, std.sys.Fs } {
     s.preview_active = false
     s.dialog = DialogKind.None
     s.dialog_path = ""
+    s.dialog_name = ""
+    s.dialog_dir = ""
+    s.dialog_items.clear()
     s.status = if exists { "Opened ${path}" } else { "New file ${path}" }
     update_find_status(mut s)
 }
@@ -851,6 +917,9 @@ priv fn continue_quit(mut s: State, mut cmds: ui.Cmds<Msg>) {
 priv fn after_save(mut s: State, mut cmds: ui.Cmds<Msg>) {
     s.dialog = DialogKind.None
     s.dialog_path = ""
+    s.dialog_name = ""
+    s.dialog_dir = ""
+    s.dialog_items.clear()
     s.overwrite_path = ""
     let pending = s.pending
     s.pending = Pending.None
@@ -867,8 +936,7 @@ priv fn request_save(mut s: State, save_as: bool, mut cmds: ui.Cmds<Msg>) needs 
     let idx = s.active
     let current = s.tabs.items[idx].path.clone()
     if save_as || current.len() == 0u64 {
-        s.dialog = DialogKind.SaveAs
-        s.dialog_path = if current.len() == 0u64 { default_save_path(s) } else { current }
+        start_save_dialog(mut s)
         cmds.focus(dialog_field_id())
         return
     }
@@ -1079,12 +1147,20 @@ priv fn toggle_preview(mut s: State) {
 
 priv fn confirm_dialog(mut s: State, mut cmds: ui.Cmds<Msg>) needs { std.sys.Env, std.sys.Fs } {
     if s.dialog is DialogKind.Open {
-        let path = s.dialog_path.clone()
+        if s.dialog_name.len() == 0u64 {
+            s.dialog_message = "Select a file"
+            return
+        }
+        let path = join_dir(s.dialog_dir, s.dialog_name)
         open_path(mut s, path)
     } else if s.dialog is DialogKind.SaveAs {
-        let path = absolute_path(s.dialog_path)
+        if s.dialog_name.trim().len() == 0u64 {
+            s.dialog_message = "File name is empty"
+            return
+        }
+        let path = absolute_path(join_dir(s.dialog_dir, s.dialog_name))
         if path.len() == 0u64 {
-            s.dialog_message = "Path is empty"
+            s.dialog_message = "File name is empty"
             return
         }
         if s.tabs.is_empty() {
@@ -1136,7 +1212,7 @@ priv fn discard_dialog(mut s: State, mut cmds: ui.Cmds<Msg>) {
 }
 
 priv fn editor_id() -> ui.Id { ui.key("stage").child("root").child("editor") }
-priv fn dialog_field_id() -> ui.Id { ui.key("stage").child("modal_layer").child("dialog").child("dialog_path") }
+priv fn dialog_field_id() -> ui.Id { ui.key("stage").child("modal_layer").child("dialog").child("dialog_name") }
 priv fn find_field_id() -> ui.Id { ui.key("stage").child("root").child("findbar").child("find_query") }
 
 priv const EDITOR_CONTENT_W: f32 = WINDOW_W - 24.0
@@ -1311,18 +1387,56 @@ priv fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.sys.
             cmds.focus(editor_id())
         }
         .OpenDialog => {
-            s.dialog = DialogKind.Open
-            s.dialog_path = default_open_path(s)
-            cmds.focus(dialog_field_id())
+            start_open_dialog(mut s)
+            cmds.focus(ui.Id.none())
         }
         .Save => request_save(mut s, false, mut cmds)
         .SaveAsDialog => request_save(mut s, true, mut cmds)
-        .DialogPath(path) => s.dialog_path = path
+        .DialogName(name) => {
+            s.dialog_name = name
+            s.dialog_path = if s.dialog_name.len() > 0u64 { join_dir(s.dialog_dir, s.dialog_name) } else { "" }
+            s.dialog_message = ""
+        }
+        .DialogEnter(name) => {
+            let full = join_dir(s.dialog_dir, name)
+            let is_dir = false
+            for i in 0..s.dialog_items.len() {
+                if s.dialog_items.get_view(i) is .Some(item) && item.name == name {
+                    is_dir = item.is_dir
+                }
+            }
+            if is_dir {
+                load_dialog_dir(mut s, full)
+                s.dialog_name = ""
+                s.dialog_path = ""
+            } else {
+                s.dialog_name = name.clone()
+                s.dialog_path = full
+                s.dialog_message = ""
+            }
+        }
+        .DialogUp => {
+            let parent = dir_name(s.dialog_dir)
+            if parent != s.dialog_dir {
+                load_dialog_dir(mut s, parent)
+                s.dialog_name = ""
+                s.dialog_path = ""
+            }
+        }
+        .DialogHome => {
+            let home = std.sys.Env.var("HOME") ?? "/"
+            load_dialog_dir(mut s, home)
+            s.dialog_name = ""
+            s.dialog_path = ""
+        }
         .DialogConfirm => confirm_dialog(mut s, mut cmds)
         .DialogDiscard => discard_dialog(mut s, mut cmds)
         .DialogCancel => {
             s.dialog = DialogKind.None
             s.dialog_path = ""
+            s.dialog_dir = ""
+            s.dialog_name = ""
+            s.dialog_items.clear()
             s.dialog_message = ""
             s.overwrite_path = ""
             s.pending = Pending.None
@@ -1426,6 +1540,9 @@ priv fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.sys.
             if !(s.dialog is DialogKind.None) {
                 s.dialog = DialogKind.None
                 s.dialog_path = ""
+                s.dialog_dir = ""
+                s.dialog_name = ""
+                s.dialog_items.clear()
                 s.dialog_message = ""
                 s.overwrite_path = ""
                 s.pending = Pending.None
@@ -1869,11 +1986,37 @@ priv fn draw(s: State, mut v: ui.View<Msg>) {
                             }
                         }
                     } else {
-                        let path_spec = ui.FieldSpec { w: .Fill, h: .Fixed { pt: 32.0 } }
-                        d.field("dialog_path", "Path", s.dialog_path, path_spec) { move value => .DialogPath(move value) }
+                        d.row("dialog_nav", ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center }) { mut nav =>
+                            ui.kit.button(mut nav, "dialog_up", "Up", btn_style, tok, .DialogUp)
+                            ui.kit.button(mut nav, "dialog_home", "Home", btn_style, tok, .DialogHome)
+                            nav.text("dialog_dir_label", s.dialog_dir, muted_st)
+                        }
+                        d.scroll("dialog_list", ui.Box { w: .Fill, h: .Fixed { pt: 320.0 }, gap: 2.0 }) { mut list =>
+                            if s.dialog_items.is_empty() {
+                                list.text("dialog_empty", "Empty folder", muted_st)
+                            }
+                            for i in 0..s.dialog_items.len() {
+                                if s.dialog_items.get_view(i) is .Some(item) {
+                                    let is_sel = !item.is_dir && item.name == s.dialog_name
+                                    let item_st = if is_sel { tab_on } else { tab_off }
+                                    list.row_ix(i, ui.Box { w: .Fill, h: .Hug, gap: 6.0, align: .Center }) { mut row =>
+                                        let label = if item.is_dir { "▸ ${item.name}" } else { "  ${item.name}" }
+                                        row.button_styled("dialog_item", label, item_st, .DialogEnter(item.name.clone()))
+                                    }
+                                }
+                            }
+                        }
+                        if s.dialog is DialogKind.SaveAs {
+                            let name_spec = ui.FieldSpec { w: .Fill, h: .Fixed { pt: 32.0 } }
+                            d.field("dialog_name", "File name", s.dialog_name, name_spec) { move value => .DialogName(move value) }
+                        }
+                        if s.dialog_message.len() > 0u64 {
+                            d.text("dialog_message", s.dialog_message, dmsg_st)
+                        }
                         d.row("dialog_buttons", ui.Box { h: .Hug, gap: 8.0, justify: .End }) { mut b =>
                             ui.kit.button(mut b, "dialog_cancel", "Cancel", btn_style, tok, .DialogCancel)
-                            ui.kit.button(mut b, "dialog_ok", "OK", ui.kit.ButtonStyle { kind: .Primary, size: .Sm, radius: 7.0 }, tok, .DialogConfirm)
+                            let ok_label = if s.dialog is DialogKind.Open { "Open" } else { "Save" }
+                            ui.kit.button(mut b, "dialog_ok", ok_label, ui.kit.ButtonStyle { kind: .Primary, size: .Sm, radius: 7.0 }, tok, .DialogConfirm)
                         }
                     }
                 }
