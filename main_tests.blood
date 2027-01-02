@@ -144,10 +144,10 @@ test "on handles theme zoom navigation and dialogs" {
         assert !s.dark && s.theme_pref is ThemePref.Light
         let c2 = ui.Cmds.new<Msg>()
         let _ = on(mut s, .ZoomIn, mut c2)
-        assert s.font_pt == 12.0
+        assert s.font_pt == 15.0
         let c3 = ui.Cmds.new<Msg>()
         let _ = on(mut s, .ZoomReset, mut c3)
-        assert s.font_pt == 11.0
+        assert s.font_pt == 14.0
         let c4 = ui.Cmds.new<Msg>()
         let _ = on(mut s, .OpenDialog, mut c4)
         assert s.dialog is DialogKind.Open

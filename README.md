@@ -10,7 +10,7 @@ A native text and Markdown editor written in [Blood](https://github.com/anomalyc
 - Mouse wheel and trackpad scrolling in the editor view (including Markdown source) without moving the caret or selection; the preview scrolls the same way.
 - Opening and saving files through the built-in path dialog; writes are atomic (`std.sys.Fs.write_atomic`). `Ctrl+S` on an untitled buffer proposes `~/untitled.txt` (or the current file's directory), and `Save As` asks for confirmation before overwriting an existing file.
 - Case-insensitive find and replace: `Ctrl+F` for find only, `Ctrl+H` with replace; counter `1 / 3`, `3 found`, `No results`, wrapping forward and backward.
-- Dark and light themes persisted in `~/.config/blyte/blyte.conf` (`themeMode`, `fontPt`); in `system` mode the theme follows the portal/GNOME/GTK preference and is polled live. `--dark`/`--light` override the theme for the session.
+- Dark and light themes persisted in `~/.config/blyte/blyte.conf` (`themeMode`, `fontPt`, default 14 pt); in `system` mode the theme follows the portal/GNOME/GTK preference and is polled live. `--dark`/`--light` override the theme for the session.
 - External file changes: disk polling and a `File changed on disk` banner with Reload/Dismiss buttons; after Dismiss the same content does not reappear, while new content does.
 - Dialogs for unsaved changes on tab close/quit, open/save errors, and overwrite confirmation.
 - Status bar: name, line and character counts, `Ln X, Col Y` (1-based, UTF-8 character column), encoding, mode hint; the window title shows the file name, dirty marker, and preview mode.
@@ -30,7 +30,7 @@ A native text and Markdown editor written in [Blood](https://github.com/anomalyc
 - `Ctrl+B` / `Ctrl+I` / `Ctrl+K` — wrap selection in `**`, `*`, `` ` `` (Russian layout: `и`/`ш`/`л`)
 - `Ctrl+Shift+V` — preview / source
 - `Ctrl+Shift+T` — toggle theme
-- `Ctrl++` / `Ctrl+-` / `Ctrl+0` — zoom 8–24 pt, reset to 11 pt
+- `Ctrl++` / `Ctrl+-` / `Ctrl+0` — zoom 8–24 pt, reset to 14 pt
 - `Ctrl+Q` — quit (prompts to save each dirty tab in turn)
 - `Esc` — close dialog or find bar
 
