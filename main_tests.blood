@@ -128,10 +128,38 @@ test "headless draw shows editor chrome and external banner" {
     let _ = scene.step_with(s, mut shell, ui.OutlineText {}, draw)
     let root = ui.key("stage").child("root")
     assert scene.rect_of(root.child("topbar").child("brand")).is_none()
+    assert scene.rect_of(root.child("topbar").child("new").child("icon")).is_some()
+    assert scene.rect_of(root.child("topbar").child("open").child("icon")).is_some()
+    assert scene.rect_of(root.child("topbar").child("save").child("icon")).is_some()
+    assert scene.rect_of(root.child("topbar").child("find").child("icon")).is_some()
+    assert scene.rect_of(root.child("topbar").child("theme").child("icon")).is_some()
     assert scene.rect_of(root.child("tabbar").child("tabs_row")).is_some()
     assert scene.rect_of(root.child("external_bar").child("reload")).is_some()
+    assert scene.rect_of(root.child("external_bar").child("reload").child("icon")).is_some()
+    assert scene.rect_of(root.child("external_bar").child("dismiss").child("icon")).is_some()
+    assert scene.rect_of(root.child("findbar").child("find_prev").child("icon")).is_some()
+    assert scene.rect_of(root.child("findbar").child("find_next").child("icon")).is_some()
+    assert scene.rect_of(root.child("findbar").child("find_close").child("icon")).is_some()
     assert scene.rect_of(root.child("findbar").child("find_status")).is_some()
     assert scene.rect_of(root.child("statusbar").child("tabname")).is_some()
+}
+
+test "icon buttons keep click dispatch and accessible labels" {
+    provide { std.sys.Host } {
+        let s = fresh_state()
+        s.persist = false
+        add_tab(mut s, "x", "/tmp/x.txt")
+        let scene = ui.Scene.open<Msg>(96, 980.0, 700.0)
+        scene.prefer(.Instant)
+        let shell = ui.Window.headless(.Dark)
+        let _ = scene.step_with(s, mut shell, ui.OutlineText {}, draw)
+        let new_id = ui.key("stage").child("root").child("topbar").child("new")
+        assert scene.rect_of(new_id.child("icon")).is_some()
+        assert scene.rect_of(new_id.child("label")).is_some()
+        let before = s.tabs.len()
+        scene.input_with(mut s, .Activate { id: new_id }, draw, test_on)
+        assert s.tabs.len() == before + 1u64
+    }
 }
 
 test "on handles theme zoom navigation and dialogs" {

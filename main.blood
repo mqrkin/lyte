@@ -1675,6 +1675,63 @@ priv fn window_title(s: State) -> str {
     "${name}${mark} — lyte"
 }
 
+priv fn button_colors(theme: ui.tokens.Theme, kind: ui.kit.ButtonKind) -> (ui.Color, ui.Color, ui.Color, f32) {
+    let t = ui.kit.kit_theme(theme)
+    match kind {
+        .Primary => (t.accent, ui.Color.from_rgb(0xffffffu32, 1.0), ui.Color.clear(), 0.0)
+        .Secondary => (t.surface, t.text, t.subtle.with_alpha(0.25), 1.0)
+        .Ghost => (ui.Color.clear(), t.text, ui.Color.clear(), 0.0)
+        .Danger => {
+            let c = ui.kit.kit_status_color(theme, .Danger)
+            (ui.Color.over_srgb(t.surface, c, 0.14), c, c.with_alpha(0.35), 1.0)
+        }
+    }
+}
+
+priv fn find_icon_font() -> Option<str> needs { std.sys.Fs } {
+    let exe = try { std.sys.Fs.read_link("/proc/self/exe")? } catch { std.sys.IoError { .. } => return .None }
+    if exe.len() == 0u64 { return .None }
+    let dir = dir_name(exe)
+    let p1 = join_dir(join_dir(dir, "assets"), "lucide.ttf")
+    if file_exists(p1) { return .Some(p1) }
+    let p2 = dir.clone()
+    p2.push("/../lib/lyte/lucide.ttf")
+    if file_exists(p2) { return .Some(p2) }
+    .None
+}
+
+// Text button with a leading monochrome Lucide glyph; mirrors ui.kit.button geometry.
+priv fn icon_button<Msg>(mut v: ui.View<Msg>, key: str, symbol: str, label: str, spec: ui.kit.ButtonStyle, theme: ui.tokens.Theme, move msg: Msg) {
+    let (bg, fg, border, border_w) = button_colors(theme, spec.kind)
+    let m = spec.size.metrics()
+    let (hover_bg, pressed_bg) = ui.kit.kit_button_fill_states(bg, fg)
+    let font = ui.Font.aligned(m.font_pt, ui.FACE_MEDIUM, .Center)
+    let icon_st = v.style(ui.Style {
+        color: .Some(fg)
+        font: ui.Font.aligned(m.icon_pt, ui.FACE_USER, .Center)
+    })
+    let w: ui.Sizing = if spec.fill { .Fill } else { .Hug }
+    let st = v.style(ui.Style {
+        bg: .Some(bg)
+        hover_bg
+        pressed_bg
+        color: .Some(fg)
+        border_w
+        border: .Some(border)
+        radius: spec.radius
+        pad: m.pad
+        font
+    })
+    let label_st = v.style(ui.Style { color: .Some(fg), font })
+    v.row(key, ui.Box { style: st, w, h: .Fixed { pt: m.h }, gap: 5.0, align: .Center }) { mut r =>
+        r.on_click(msg)
+        r.text_box("icon", symbol, .Fixed { pt: m.icon_box }, .Fixed { pt: m.icon_box }, icon_st)
+        r.decorative()
+        r.text_box("label", label, .Hug, .Hug, label_st)
+    }
+    v.describe_label(label)
+}
+
 priv fn app_theme(dark: bool) -> ui.Theme {
     if dark {
         ui.Theme {
@@ -1917,14 +1974,16 @@ priv fn draw(s: State, mut v: ui.View<Msg>) {
 
             v.row("topbar", ui.Box { h: .Hug, gap: 8.0, align: .Center, style: bar_st }) { mut v =>
                 v.space()
-                ui.kit.button(mut v, "new", "New", btn_style, tok, .NewTab)
-                ui.kit.button(mut v, "open", "Open", btn_style, tok, .OpenDialog)
-                ui.kit.button(mut v, "save", "Save", btn_style, tok, .Save)
-                ui.kit.button(mut v, "find", "Find", btn_style, tok, .OpenFind)
+                icon_button(mut v, "new", "\u{E13D}", "New", btn_style, tok, .NewTab)
+                icon_button(mut v, "open", "\u{E247}", "Open", btn_style, tok, .OpenDialog)
+                icon_button(mut v, "save", "\u{E14D}", "Save", btn_style, tok, .Save)
+                icon_button(mut v, "find", "\u{E151}", "Find", btn_style, tok, .OpenFind)
                 if md_file || s.preview_active {
-                    ui.kit.button(mut v, "preview", preview_label, btn_style, tok, .TogglePreview)
+                    let preview_icon = if s.preview_active { "\u{E0BB}" } else { "\u{E0BA}" }
+                    icon_button(mut v, "preview", preview_icon, preview_label, btn_style, tok, .TogglePreview)
                 }
-                ui.kit.button(mut v, "theme", theme_label, btn_style, tok, .ToggleTheme)
+                let theme_icon = if s.dark { "\u{E11E}" } else { "\u{E178}" }
+                icon_button(mut v, "theme", theme_icon, theme_label, btn_style, tok, .ToggleTheme)
             }
 
             v.col("tabbar", ui.Box { w: .Fill, h: .Hug, style: bar_st }) { mut v =>
@@ -1948,8 +2007,8 @@ priv fn draw(s: State, mut v: ui.View<Msg>) {
                     v.text("external_msg", "File changed on disk", accent_st)
                     v.space()
                     let small = ui.kit.ButtonStyle { kind: .Secondary, size: .Sm, radius: 6.0 }
-                    ui.kit.button(mut v, "reload", "Reload", small, tok, .ReloadExternal)
-                    ui.kit.button(mut v, "dismiss", "Dismiss", small, tok, .DismissExternal)
+                    icon_button(mut v, "reload", "\u{E149}", "Reload", small, tok, .ReloadExternal)
+                    icon_button(mut v, "dismiss", "\u{E1B2}", "Dismiss", small, tok, .DismissExternal)
                 }
             }
 
@@ -1961,13 +2020,13 @@ priv fn draw(s: State, mut v: ui.View<Msg>) {
                     if s.find_with_replace && !s.preview_active {
                         v.field("replace_query", "Replace", s.replace_query, field_spec) { move r => .ReplaceQuery(move r) }
                     }
-                    ui.kit.button(mut v, "find_prev", "Prev", find_btn, tok, .FindPrev)
-                    ui.kit.button(mut v, "find_next", "Next", find_btn, tok, .FindNext)
+                    icon_button(mut v, "find_prev", "\u{E070}", "Prev", find_btn, tok, .FindPrev)
+                    icon_button(mut v, "find_next", "\u{E06D}", "Next", find_btn, tok, .FindNext)
                     if s.find_with_replace && !s.preview_active {
-                        ui.kit.button(mut v, "replace_one", "Replace", find_btn, tok, .ReplaceOne)
-                        ui.kit.button(mut v, "replace_all", "All", find_btn, tok, .ReplaceAll)
+                        icon_button(mut v, "replace_one", "\u{E3DB}", "Replace", find_btn, tok, .ReplaceOne)
+                        icon_button(mut v, "replace_all", "\u{E3DC}", "All", find_btn, tok, .ReplaceAll)
                     }
-                    ui.kit.button(mut v, "find_close", "Close", find_btn, tok, .CloseFind)
+                    icon_button(mut v, "find_close", "\u{E1B2}", "Close", find_btn, tok, .CloseFind)
                     if s.find_status.len() > 0u64 {
                         if find_bad { v.text("find_status", s.find_status, accent_st) } else { v.text("find_status", s.find_status, muted_st) }
                     }
@@ -2074,20 +2133,20 @@ priv fn draw(s: State, mut v: ui.View<Msg>) {
                         d.text("dialog_message", s.dialog_message, dmsg_st)
                         d.row("dialog_buttons", ui.Box { h: .Hug, gap: 8.0, justify: .End }) { mut b =>
                             if s.dialog is DialogKind.Unsaved {
-                                ui.kit.button(mut b, "dialog_save", "Save", ui.kit.ButtonStyle { kind: .Primary, size: .Sm, radius: 7.0 }, tok, .DialogConfirm)
-                                ui.kit.button(mut b, "dialog_discard", "Discard", btn_style, tok, .DialogDiscard)
-                                ui.kit.button(mut b, "dialog_cancel", "Cancel", btn_style, tok, .DialogCancel)
+                                icon_button(mut b, "dialog_save", "\u{E14D}", "Save", ui.kit.ButtonStyle { kind: .Primary, size: .Sm, radius: 7.0 }, tok, .DialogConfirm)
+                                icon_button(mut b, "dialog_discard", "\u{E18E}", "Discard", btn_style, tok, .DialogDiscard)
+                                icon_button(mut b, "dialog_cancel", "\u{E1B2}", "Cancel", btn_style, tok, .DialogCancel)
                             } else if s.dialog is DialogKind.Overwrite {
-                                ui.kit.button(mut b, "dialog_overwrite", "Overwrite", ui.kit.ButtonStyle { kind: .Primary, size: .Sm, radius: 7.0 }, tok, .DialogConfirm)
-                                ui.kit.button(mut b, "dialog_cancel", "Cancel", btn_style, tok, .DialogCancel)
+                                icon_button(mut b, "dialog_overwrite", "\u{E193}", "Overwrite", ui.kit.ButtonStyle { kind: .Primary, size: .Sm, radius: 7.0 }, tok, .DialogConfirm)
+                                icon_button(mut b, "dialog_cancel", "\u{E1B2}", "Cancel", btn_style, tok, .DialogCancel)
                             } else {
-                                ui.kit.button(mut b, "dialog_ok", "OK", ui.kit.ButtonStyle { kind: .Primary, size: .Sm, radius: 7.0 }, tok, .DialogCancel)
+                                icon_button(mut b, "dialog_ok", "\u{E06C}", "OK", ui.kit.ButtonStyle { kind: .Primary, size: .Sm, radius: 7.0 }, tok, .DialogCancel)
                             }
                         }
                     } else {
                         d.row("dialog_nav", ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center }) { mut nav =>
-                            ui.kit.button(mut nav, "dialog_up", "Up", btn_style, tok, .DialogUp)
-                            ui.kit.button(mut nav, "dialog_home", "Home", btn_style, tok, .DialogHome)
+                            icon_button(mut nav, "dialog_up", "\u{E04A}", "Up", btn_style, tok, .DialogUp)
+                            icon_button(mut nav, "dialog_home", "\u{E0F5}", "Home", btn_style, tok, .DialogHome)
                             nav.text("dialog_dir_label", s.dialog_dir, muted_st)
                         }
                         d.scroll("dialog_list", ui.Box { w: .Fill, h: .Fixed { pt: 320.0 }, gap: 2.0 }) { mut list =>
@@ -2113,9 +2172,10 @@ priv fn draw(s: State, mut v: ui.View<Msg>) {
                             d.text("dialog_message", s.dialog_message, dmsg_st)
                         }
                         d.row("dialog_buttons", ui.Box { h: .Hug, gap: 8.0, justify: .End }) { mut b =>
-                            ui.kit.button(mut b, "dialog_cancel", "Cancel", btn_style, tok, .DialogCancel)
+                            icon_button(mut b, "dialog_cancel", "\u{E1B2}", "Cancel", btn_style, tok, .DialogCancel)
                             let ok_label = if s.dialog is DialogKind.Open { "Open" } else { "Save" }
-                            ui.kit.button(mut b, "dialog_ok", ok_label, ui.kit.ButtonStyle { kind: .Primary, size: .Sm, radius: 7.0 }, tok, .DialogConfirm)
+                            let ok_icon = if s.dialog is DialogKind.Open { "\u{E247}" } else { "\u{E14D}" }
+                            icon_button(mut b, "dialog_ok", ok_icon, ok_label, ui.kit.ButtonStyle { kind: .Primary, size: .Sm, radius: 7.0 }, tok, .DialogConfirm)
                         }
                     }
                 }
@@ -2347,6 +2407,9 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Proc
     provide { ui.WindowHost } {
         let runner = ui.app.Runner.open<ui.app.Main, Msg>()
         defer runner.close()
+        if find_icon_font() is .Some(icon_font) {
+            let _ = runner.font(ui.FACE_USER, icon_font, 0u8)
+        }
         while !runner.should_exit() {
             let alive = runner.next(mut state, app_shell, app_draw, on)
             sync_editor_metrics(mut state, mut runner)

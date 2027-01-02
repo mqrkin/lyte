@@ -4,6 +4,7 @@ A native text and Markdown editor written in [Blood](https://github.com/anomalyc
 
 ## Features
 
+- Text buttons in the toolbar, find bar, change banner, and dialogs carry matching monochrome Lucide icons (via 21st.dev, ISC license; see `assets/lucide.LICENSE`).
 - Editor tabs with a close button, ellipsis for long names, a dot for unsaved files, and `Ctrl+Tab` switching.
 - Markdown preview in a separate tab bound to its editor: `Ctrl+Shift+V` opens the preview, pressing it again returns to the source; closing the editor closes the preview.
 - Native preview rendering: headings, paragraphs, lists, checkboxes, quotes with a bar, tables, code blocks in a card, horizontal rules.
@@ -67,7 +68,7 @@ blood test
 blood lint
 ```
 
-28 tests cover paths/suffixes, CLI parsing, case-insensitive find and replace, the Markdown block parser, tabs and preview slots, external-change polling, unsaved/overwrite/error dialogs, real read/write via `TempDir`, theme/font config, `Ln/Col`, `Ctrl+B/I/K` wrappers (Latin and Cyrillic, undo, find-field focus), wheel scrolling, headless rendering, and message handlers.
+29 tests cover paths/suffixes, CLI parsing, case-insensitive find and replace, the Markdown block parser, tabs and preview slots, external-change polling, unsaved/overwrite/error dialogs, real read/write via `TempDir`, theme/font config, `Ln/Col`, `Ctrl+B/I/K` wrappers (Latin and Cyrillic, undo, find-field focus), wheel scrolling, headless rendering, icon buttons, and message handlers.
 
 ## `ui` package limitations (not faked)
 
