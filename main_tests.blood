@@ -1,4 +1,4 @@
-namespace blyte
+namespace lyte
 
 test "base name, suffix and markdown detection" {
     assert base_name("") == "Untitled"
@@ -171,7 +171,7 @@ test "on handles theme zoom navigation and dialogs" {
 
 test "open edit save roundtrip via TempDir" {
     provide { std.sys.Host } {
-        let dir = std.test.TempDir.with_prefix("blyte-test")?
+        let dir = std.test.TempDir.with_prefix("lyte-test")?
         defer dir.close_quiet()
         let path = dir.join("note.md")?
         std.sys.Fs.write_atomic(path, std.bytes.of_str("# Hello\nworld"))?
@@ -212,7 +212,7 @@ test "open edit save roundtrip via TempDir" {
 
 test "external modification poll reload dismiss and re-detect" {
     provide { std.sys.Host } {
-        let dir = std.test.TempDir.with_prefix("blyte-watch")?
+        let dir = std.test.TempDir.with_prefix("lyte-watch")?
         defer dir.close_quiet()
         let path = dir.join("watched.md")?
         std.sys.Fs.write_atomic(path, std.bytes.of_str("v0\n"))?
@@ -316,9 +316,9 @@ test "structured preview parser builds native blocks" {
 
 test "config roundtrip stores theme preference and font size" {
     provide { std.sys.Host } {
-        let dir = std.test.TempDir.with_prefix("blyte-cfg")?
+        let dir = std.test.TempDir.with_prefix("lyte-cfg")?
         defer dir.close_quiet()
-        let path = dir.join("sub/blyte.conf")?
+        let path = dir.join("sub/lyte.conf")?
         let s = fresh_state()
         s.theme_pref = ThemePref.Dark
         s.font_pt = 15.0
@@ -337,7 +337,7 @@ test "config roundtrip stores theme preference and font size" {
 
 test "unsaved dialog renders and save-then-close persists the file" {
     provide { std.sys.Host } {
-        let dir = std.test.TempDir.with_prefix("blyte-unsaved")?
+        let dir = std.test.TempDir.with_prefix("lyte-unsaved")?
         defer dir.close_quiet()
         let path = dir.join("notes.md")?
         std.sys.Fs.write_atomic(path, std.bytes.of_str("old"))?
@@ -382,7 +382,7 @@ test "saving untitled proposes untitled.txt in a directory dialog" {
 
 test "save as over existing file asks before overwriting" {
     provide { std.sys.Host } {
-        let dir = std.test.TempDir.with_prefix("blyte-overwrite")?
+        let dir = std.test.TempDir.with_prefix("lyte-overwrite")?
         defer dir.close_quiet()
         let a = dir.join("a.md")?
         let b = dir.join("b.md")?
@@ -461,7 +461,7 @@ test "cli parsing handles options, terminators and runtime flags" {
 
 test "overwrite and error dialogs render their buttons" {
     provide { std.sys.Host } {
-        let dir = std.test.TempDir.with_prefix("blyte-dlg")?
+        let dir = std.test.TempDir.with_prefix("lyte-dlg")?
         defer dir.close_quiet()
         let a = dir.join("a.md")?
         let b = dir.join("b.md")?
@@ -501,7 +501,7 @@ test "overwrite and error dialogs render their buttons" {
 
 test "tick polls external file change without theme probing" {
     provide { std.sys.Host } {
-        let dir = std.test.TempDir.with_prefix("blyte-tick")?
+        let dir = std.test.TempDir.with_prefix("lyte-tick")?
         defer dir.close_quiet()
         let path = dir.join("tick.md")?
         std.sys.Fs.write_atomic(path, std.bytes.of_str("v0\n"))?

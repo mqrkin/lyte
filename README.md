@@ -1,6 +1,6 @@
-# blyte
+# lyte
 
-A native text and Markdown editor written in [Blood](https://github.com/anomalyco/blood) with the `ui` package. Rewritten from scratch to replace the C++/Qt editor lyte: a single binary, a GPU window, no Electron or WebKit.
+A native text and Markdown editor written in [Blood](https://github.com/anomalyco/blood) with the `ui` package. The Blood rewrite of the original C++/Qt lyte editor: a single binary, a GPU window, no Electron or WebKit.
 
 ## Features
 
@@ -10,7 +10,7 @@ A native text and Markdown editor written in [Blood](https://github.com/anomalyc
 - Mouse wheel and trackpad scrolling in the editor view (including Markdown source) without moving the caret or selection; the preview scrolls the same way.
 - Opening and saving files through the built-in path dialog; writes are atomic (`std.sys.Fs.write_atomic`). `Ctrl+S` on an untitled buffer proposes `~/untitled.txt` (or the current file's directory), and `Save As` asks for confirmation before overwriting an existing file.
 - Case-insensitive find and replace: `Ctrl+F` for find only, `Ctrl+H` with replace; counter `1 / 3`, `3 found`, `No results`, wrapping forward and backward.
-- Dark and light themes persisted in `~/.config/blyte/blyte.conf` (`themeMode`, `fontPt`, default 14 pt); in `system` mode the theme follows the portal/GNOME/GTK preference and is polled live. `--dark`/`--light` override the theme for the session.
+- Dark and light themes persisted in `~/.config/lyte/lyte.conf` (`themeMode`, `fontPt`, default 14 pt); in `system` mode the theme follows the portal/GNOME/GTK preference and is polled live. `--dark`/`--light` override the theme for the session.
 - External file changes: disk polling and a `File changed on disk` banner with Reload/Dismiss buttons; after Dismiss the same content does not reappear, while new content does.
 - Dialogs for unsaved changes on tab close/quit, open/save errors, and overwrite confirmation.
 - Status bar: name, line and character counts, `Ln X, Col Y` (1-based, UTF-8 character column), encoding, mode hint; the window title shows the file name, dirty marker, and preview mode.
@@ -40,7 +40,7 @@ Requires the Blood `0.0.30` toolchain and the `ui` package dependencies (Clang 1
 
 ```sh
 export PATH="$HOME/.blood/bin:$PATH"
-cd ~/projects/blyte
+cd ~/projects/lyte
 blood run
 blood run -- docs/demo.md --preview
 ```
@@ -48,15 +48,15 @@ blood run -- docs/demo.md --preview
 Build the binary:
 
 ```sh
-blood build blyte.main -o blyte
-./blyte docs/demo.md
+blood build lyte.main -o lyte
+./lyte docs/demo.md
 ```
 
 Install into `~/.local` (binary, desktop file, icon):
 
 ```sh
 ./scripts/install.sh                # build with blood and install
-./scripts/install.sh path/to/blyte  # install a prebuilt binary (no blood needed)
+./scripts/install.sh path/to/lyte  # install a prebuilt binary (no blood needed)
 ```
 
 ## Checks
@@ -93,5 +93,5 @@ These lyte features cannot be implemented through the public `pkg/ui` API withou
 - `main.blood` — state, UI, preview parser, and handlers.
 - `main_tests.blood` — tests.
 - `docs/demo.md` — demo Markdown for the preview.
-- `assets/blyte.desktop`, `assets/blyte.svg` — desktop integration.
+- `assets/lyte.desktop`, `assets/lyte.svg` — desktop integration.
 - `package.blood`, `package.lock` — manifest and dependencies.

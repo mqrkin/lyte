@@ -1,4 +1,4 @@
-namespace blyte
+namespace lyte
 
 priv const WINDOW_W: f32 = 980.0
 priv const WINDOW_H: f32 = 700.0
@@ -201,12 +201,12 @@ priv fn config_path() -> str needs { std.sys.Env } {
     let base = std.sys.Env.var("XDG_CONFIG_HOME") ?? ""
     if base.len() > 0u64 {
         let p = base.clone()
-        p.push("/blyte/blyte.conf")
+        p.push("/lyte/lyte.conf")
         return p
     }
     let home = std.sys.Env.var("HOME") ?? "/"
     let p = home.clone()
-    p.push("/.config/blyte/blyte.conf")
+    p.push("/.config/lyte/lyte.conf")
     p
 }
 
@@ -1451,12 +1451,12 @@ priv fn active_slot(s: State) -> u64 {
 }
 
 priv fn window_title(s: State) -> str {
-    if s.tabs.is_empty() { return "blyte" }
+    if s.tabs.is_empty() { return "lyte" }
     let idx = s.active
     let name = base_name(s.tabs.items[idx].path)
-    if s.preview_active { return "Preview ${name} — blyte" }
+    if s.preview_active { return "Preview ${name} — lyte" }
     let mark = if tab_dirty(s.tabs.items[idx]) { " •" } else { "" }
-    "${name}${mark} — blyte"
+    "${name}${mark} — lyte"
 }
 
 priv fn draw(s: State, mut v: ui.View<Msg>) {
@@ -1637,7 +1637,7 @@ priv fn draw(s: State, mut v: ui.View<Msg>) {
     } else if s.dialog is DialogKind.Unsaved {
         "Unsaved changes"
     } else if s.dialog is DialogKind.Error {
-        "blyte"
+        "lyte"
     } else if s.dialog is DialogKind.Overwrite {
         "Overwrite file?"
     } else {
@@ -1873,7 +1873,7 @@ priv fn draw(s: State, mut v: ui.View<Msg>) {
 priv fn app_shell(s: State, mut sh: ui.app.Shell<ui.app.Main, Msg>) {
     sh.window(ui.app.MAIN, window_title(s), WINDOW_W, WINDOW_H)
     sh.on_close(.WindowClose)
-    sh.every("blyte-poll", std.time.millis(POLL_MS), .Tick)
+    sh.every("lyte-poll", std.time.millis(POLL_MS), .Tick)
 }
 
 priv fn app_draw(_id: ui.app.Main, s: State, mut v: ui.View<Msg>) {
@@ -1959,17 +1959,17 @@ priv fn parse_cli(args: [str]) -> CliParse {
     }
     if missing.len() > 0u64 {
         out.action = CliAction.Error
-        out.error = "blyte: ${missing} requires a value"
+        out.error = "lyte: ${missing} requires a value"
         return out
     }
     if bad.len() > 0u64 {
         out.action = CliAction.Error
-        out.error = "blyte: unknown option: ${bad}"
+        out.error = "lyte: unknown option: ${bad}"
         return out
     }
     if out.dark && out.light {
         out.action = CliAction.Error
-        out.error = "blyte: --dark and --light cannot be combined"
+        out.error = "lyte: --dark and --light cannot be combined"
     }
     out
 }
@@ -2029,11 +2029,11 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Proc
         return 2u8
     }
     if cli.action is CliAction.Help {
-        std.sys.Stdio.write_out("blyte [options] [files...]\n\n  -h, --help             show this help\n  -v, --version          print version\n  --dark                 force dark theme for this session\n  --light                force light theme for this session\n  --preview              open initial file in Markdown preview\n  --screenshot-edit P    render editor screenshot to P and exit\n  --screenshot-preview P render preview screenshot to P and exit\n  --                     end of options\n\nRuntime flags: --headless-render P --frames N\n")?;
+        std.sys.Stdio.write_out("lyte [options] [files...]\n\n  -h, --help             show this help\n  -v, --version          print version\n  --dark                 force dark theme for this session\n  --light                force light theme for this session\n  --preview              open initial file in Markdown preview\n  --screenshot-edit P    render editor screenshot to P and exit\n  --screenshot-preview P render preview screenshot to P and exit\n  --                     end of options\n\nRuntime flags: --headless-render P --frames N\n")?;
         return 0u8
     }
     if cli.action is CliAction.Version {
-        std.sys.Stdio.write_out("blyte 0.1.0\n")?;
+        std.sys.Stdio.write_out("lyte 0.1.0\n")?;
         return 0u8
     }
     let want_open = cli.files
@@ -2058,13 +2058,13 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Proc
     if shot_edit.len() > 0u64 || shot_preview.len() > 0u64 {
         if shot_edit.len() > 0u64 {
             if !run_screenshot("/proc/self/exe", want_open, state.dark, false, shot_edit) {
-                std.sys.Stdio.eprintln("blyte: failed to save editor screenshot to ${shot_edit}")
+                std.sys.Stdio.eprintln("lyte: failed to save editor screenshot to ${shot_edit}")
                 return 1u8
             }
         }
         if shot_preview.len() > 0u64 {
             if !run_screenshot("/proc/self/exe", want_open, state.dark, true, shot_preview) {
-                std.sys.Stdio.eprintln("blyte: failed to save preview screenshot to ${shot_preview}")
+                std.sys.Stdio.eprintln("lyte: failed to save preview screenshot to ${shot_preview}")
                 return 1u8
             }
         }

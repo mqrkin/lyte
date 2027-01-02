@@ -1,4 +1,4 @@
-# blyte — Native Blood Editor
+# lyte — Native Blood Editor
 
 A native editor with **fast** preview, tables, tasks, and code blocks.
 
