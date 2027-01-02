@@ -49,7 +49,7 @@
 
 ## Phase 3: финальный тег и публикация blyte (после подтверждения)
 
-11. Создать `v0.1.0` на финальном коммите, настроить `origin` (после создания `mqrkin/blyte`) и запушить `master` + тег; проверить совпадение HEAD с `origin/master` и наличие тега.
+11. [x] Создать `v0.1.0` на финальном коммите, настроить `origin` (после создания `mqrkin/blyte`) и запушить `master` + тег; проверить совпадение HEAD с `origin/master` и наличие тега.
     Verify: `export PATH="$HOME/.blood/bin:$PATH"; set -o pipefail; test -z "$(git status --porcelain)" && git tag -f v0.1.0 && git push -u origin master && git push origin v0.1.0 && test "$(git rev-parse HEAD)" = "$(git rev-parse origin/master)" && git ls-remote --exit-code origin refs/heads/master >/dev/null && git ls-remote --exit-code origin refs/tags/v0.1.0 >/dev/null`. Done: финальный коммит с issue-ссылками и тег `v0.1.0` опубликованы и совпадают.
 
 ## Out of scope / risks
